@@ -179,11 +179,8 @@ HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
                 }
                 else
                 {
-                    // Engine didn't process space - append space and reset
-                    if (!composingText.empty())
-                    {
-                        SendUnicodeText(L" ", KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
-                    }
+                    // Engine passed the space through - the app receives the real key and
+                    // inserts the space itself (also keeps Space shortcuts working)
                     keymagic_engine_reset(m_pEngine);
                 }
                 break;

@@ -530,6 +530,32 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
         {
             // Use engine's decision on whether to consume the key
             *pfEaten = testOutput.is_processed ? TRUE : FALSE;
+
+            // Direct mode: if a rule only inserts the key's own character (e.g. MyanSan's
+            // <VK_SPACE> => " "), let the app receive the real key instead of a synthetic
+            // one. Some apps (Subtitle Edit 5 / AvaloniaEdit) drop a synthetic space, and app
+            // shortcuts on that key keep working. OnKeyDown isn't called for a key we don't
+            // eat, so apply the key to the engine here.
+            if (!m_useCompositionEditSession && testOutput.is_processed &&
+                testOutput.action_type == 1 && testOutput.delete_count == 0 &&
+                testOutput.text && keyInput.character != 0 &&
+                testOutput.text[0] == keyInput.character && testOutput.text[1] == '\0')
+            {
+                DEBUG_LOG(L"Output equals the key's own character - passing the real key through");
+                ProcessKeyOutput output = {0};
+                if (keymagic_engine_process_key_win(m_pEngine, static_cast<int>(wParam),
+                        keyInput.character, keyInput.shift, keyInput.ctrl, keyInput.alt,
+                        keyInput.capsLock, &output) == KeyMagicResult_Success)
+                {
+                    if (output.text) keymagic_free_string(output.text);
+                    if (output.composing_text) keymagic_free_string(output.composing_text);
+                }
+                if (wParam == VK_SPACE)
+                {
+                    keymagic_engine_reset(m_pEngine);  // same as a committed space in direct mode
+                }
+                *pfEaten = FALSE;
+            }
             
             // Clean up
             if (testOutput.text) keymagic_free_string(testOutput.text);

@@ -79,6 +79,7 @@ impl KeyMagicEngine {
 
         // Track whether a rule was matched (input was processed)
         let is_processed: bool;
+        let mut pass_through = false;
 
         // Try to find a matching rule
         if let Some((rule, pattern, captures)) = RuleMatcher::find_match(rules, &context, strings) {
@@ -139,6 +140,16 @@ impl KeyMagicEngine {
                     state.composing_buffer_mut().backspace();
                     is_processed = true;
                 }
+            } else if let Some(ch) = input.character.filter(|&c| (c as u32) <= 0x20) {
+                // Space and control characters that no rule matched are never handled or
+                // eaten, matching KeyMagic 2: the app receives the real key (so Space reaches
+                // shortcuts and every text field). A space is still tracked in the composing
+                // text so later rules see the word break, but no action is generated for it.
+                if ch == ' ' {
+                    state.composing_buffer_mut().append(" ");
+                }
+                is_processed = false;
+                pass_through = true;
             } else if let Some(ch) = input.character {
                 // if character is available, set is_processed to true
                 is_processed = true;
@@ -160,7 +171,11 @@ impl KeyMagicEngine {
 
         // Generate output action
         let after_text = state.composing_text().to_string();
-        let action = ActionGenerator::generate_action(&before_text, &after_text, true);
+        let action = if pass_through {
+            crate::engine::output::ActionType::None // the app inserts the key itself
+        } else {
+            ActionGenerator::generate_action(&before_text, &after_text, true)
+        };
 
         // Record state in history (but not for backspace operations)
         if input.key_code != VirtualKey::Back as u16 && is_processed {
