@@ -39,6 +39,27 @@ goto :help
 
 :build
 
+:: Pick the Visual Studio generator and CMake. The presets default to Visual Studio 17 2022;
+:: newer Visual Studio needs its own generator, which a standalone CMake may not know yet, so
+:: prefer the CMake bundled with Visual Studio. Set KM_CMAKE_GENERATOR to override.
+set "CMAKE_EXE=cmake"
+set "VS_PATH="
+set "VS_MAJOR="
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if exist "%VSWHERE%" (
+    for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath`) do set "VS_PATH=%%i"
+    for /f "usebackq tokens=1 delims=." %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationVersion`) do set "VS_MAJOR=%%i"
+)
+if not defined KM_CMAKE_GENERATOR (
+    if "%VS_MAJOR%"=="18" (set "KM_CMAKE_GENERATOR=Visual Studio 18 2026") else (set "KM_CMAKE_GENERATOR=Visual Studio 17 2022")
+)
+if defined VS_PATH if exist "%VS_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "CMAKE_EXE=%VS_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+)
+echo [INFO] CMake generator: %KM_CMAKE_GENERATOR%
+echo [INFO] CMake: %CMAKE_EXE%
+echo.
+
 echo ========================================
 echo Building Native ARM64X DLL with CMake
 echo Configuration: %CONFIG%
@@ -84,11 +105,11 @@ cd tsf
 
 :: Configure using preset
 echo Configuring ARM64 build with CMake preset...
-cmake --preset arm64-%CONFIG_LOWER%-x || exit /b 1
+"%CMAKE_EXE%" --preset arm64-%CONFIG_LOWER%-x -G "%KM_CMAKE_GENERATOR%" || exit /b 1
 
 :: Build
 echo Building ARM64 components...
-cmake --build build-arm64-%CONFIG_LOWER%-x --config %CONFIG% || exit /b 1
+"%CMAKE_EXE%" --build build-arm64-%CONFIG_LOWER%-x --config %CONFIG% || exit /b 1
 
 :: Step 3: Configure and build ARM64EC using CMake
 echo.
@@ -96,11 +117,11 @@ echo [3/5] Configuring and building ARM64EC components...
 
 :: Configure using preset
 echo Configuring ARM64EC build with CMake preset...
-cmake --preset arm64ec-%CONFIG_LOWER%-x || exit /b 1
+"%CMAKE_EXE%" --preset arm64ec-%CONFIG_LOWER%-x -G "%KM_CMAKE_GENERATOR%" || exit /b 1
 
 :: Build (this will also link the ARM64X DLL)
 echo Building ARM64EC components and linking ARM64X DLL...
-cmake --build build-arm64ec-%CONFIG_LOWER%-x --config %CONFIG% || exit /b 1
+"%CMAKE_EXE%" --build build-arm64ec-%CONFIG_LOWER%-x --config %CONFIG% || exit /b 1
 
 :: Step 4: Verify the ARM64X DLL was created
 echo.
