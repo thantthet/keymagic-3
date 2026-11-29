@@ -39,25 +39,8 @@ goto :help
 
 :build
 
-:: Pick the Visual Studio generator and CMake. The presets default to Visual Studio 17 2022;
-:: newer Visual Studio needs its own generator, which a standalone CMake may not know yet, so
-:: prefer the CMake bundled with Visual Studio. Set KM_CMAKE_GENERATOR to override.
-set "CMAKE_EXE=cmake"
-set "VS_PATH="
-set "VS_MAJOR="
-set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-if exist "%VSWHERE%" (
-    for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath`) do set "VS_PATH=%%i"
-    for /f "usebackq tokens=1 delims=." %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationVersion`) do set "VS_MAJOR=%%i"
-)
-if not defined KM_CMAKE_GENERATOR (
-    if "%VS_MAJOR%"=="18" (set "KM_CMAKE_GENERATOR=Visual Studio 18 2026") else (set "KM_CMAKE_GENERATOR=Visual Studio 17 2022")
-)
-if defined VS_PATH if exist "%VS_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
-    set "CMAKE_EXE=%VS_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-)
-echo [INFO] CMake generator: %KM_CMAKE_GENERATOR%
-echo [INFO] CMake: %CMAKE_EXE%
+:: Pick the Visual Studio generator and CMake (the presets default to Visual Studio 17 2022)
+call "%~dp0scripts\find-vs.bat"
 echo.
 
 echo ========================================

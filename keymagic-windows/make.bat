@@ -72,8 +72,11 @@ echo Building TSF...
 cd tsf
 if not exist "build-%ARCH%" mkdir "build-%ARCH%"
 cd "build-%ARCH%"
-cmake -G "Visual Studio 17 2022" -A %CMAKE_ARCH% .. || exit /b 1
-cmake --build . --config %CONFIG% || exit /b 1
+call "%~dp0scripts\find-vs.bat"
+:: Drop a cache made with a different Visual Studio generator
+if exist CMakeCache.txt findstr /c:"CMAKE_GENERATOR:INTERNAL=%KM_CMAKE_GENERATOR%" CMakeCache.txt >nul || (del /q CMakeCache.txt & if exist CMakeFiles rmdir /s /q CMakeFiles)
+"%CMAKE_EXE%" -G "%KM_CMAKE_GENERATOR%" -A %CMAKE_ARCH% .. || exit /b 1
+"%CMAKE_EXE%" --build . --config %CONFIG% || exit /b 1
 cd ..\..
 
 echo.
