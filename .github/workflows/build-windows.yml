@@ -189,7 +189,7 @@ jobs:
   # Fallback job when signing is disabled - just reorganize unsigned binaries
   prepare-unsigned-binaries:
     needs: build-binaries
-    if: inputs.sign
+    if: ${{ !inputs.sign }}
     runs-on: windows-latest
     name: Prepare Unsigned Binaries
     
@@ -349,7 +349,7 @@ jobs:
   # Finalize unsigned installer when signing is disabled
   finalize-unsigned:
     needs: build-installer
-    if: inputs.sign
+    if: ${{ !inputs.sign }}
     runs-on: ubuntu-latest
     name: Finalize Unsigned Installer
     
