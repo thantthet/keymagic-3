@@ -141,7 +141,14 @@ HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
     // Process the output using secure debug macro
     DEBUG_LOG_ENGINE(output);
     
-    if (output.action_type != 0) // Not None
+    std::wstring outputText = (output.text && strlen(output.text) > 0)
+        ? KeyMagicUtils::ConvertUtf8ToUtf16(output.text) : std::wstring();
+
+    if (output.action_type != 0 && TryTsfEdit(ec, output.delete_count, outputText))
+    {
+        // Applied through TSF, nothing to inject
+    }
+    else if (output.action_type != 0) // Not None
     {
         // Handle backspace count
         if (output.delete_count > 0)
@@ -406,3 +413,92 @@ HRESULT CDirectEditSession::ReadDocumentSuffix(TfEditCookie ec, int maxChars, st
     return hr;
 }
 
+
+// Apply an engine edit (delete `deleteCount` units before the caret, then insert `text`)
+// directly in the app's TSF text store. Returns false, having changed nothing, when the app
+// should get injected keys instead: a transitory context (an IMM32 app behind the CUAS
+// compatibility layer, whose store is only a temporary buffer), a read-only or unexpected
+// selection, the SendInputHosts setting, or an earlier TSF edit that didn't take effect.
+// Some apps (Windows 11 Notepad) stall injected input until the next keystroke.
+bool CDirectEditSession::TryTsfEdit(TfEditCookie ec, int deleteCount, const std::wstring& text)
+{
+    if (m_pTextService->m_forceSendInput || m_pTextService->m_tsfEditUnreliable)
+        return false;
+
+    TF_STATUS status;
+    if (FAILED(m_pContext->GetStatus(&status)) ||
+        (status.dwStaticFlags & TS_SS_TRANSITORY) ||
+        (status.dwDynamicFlags & TF_SD_READONLY))
+    {
+        return false;
+    }
+
+    TF_SELECTION selection;
+    ULONG fetched = 0;
+    if (FAILED(m_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || fetched == 0)
+        return false;
+
+    ITfRange *pRange = nullptr;
+    BOOL isEmpty = FALSE;
+    bool ok = SUCCEEDED(selection.range->IsEmpty(ec, &isEmpty)) && isEmpty &&
+              SUCCEEDED(selection.range->Clone(&pRange));
+    selection.range->Release();
+    if (!ok)
+    {
+        if (pRange) pRange->Release();
+        return false;  // a selection would be replaced by the app's own typing; leave it to SendInput
+    }
+
+    // Read the text before the caret: it must hold the units we delete
+    std::wstring before;
+    ReadDocumentSuffix(ec, deleteCount + 32, before);
+    if (static_cast<int>(before.size()) < deleteCount)
+    {
+        pRange->Release();
+        return false;
+    }
+    std::wstring expected = before.substr(0, before.size() - deleteCount) + text;
+
+    if (deleteCount > 0)
+    {
+        LONG shifted = 0;
+        if (FAILED(pRange->ShiftStart(ec, -deleteCount, &shifted, nullptr)) || shifted != -deleteCount)
+        {
+            pRange->Release();
+            return false;
+        }
+    }
+
+    HRESULT hr = pRange->SetText(ec, 0, text.c_str(), static_cast<LONG>(text.size()));
+    if (FAILED(hr))
+    {
+        pRange->Release();
+        DEBUG_LOG_HR(L"TSF edit failed, using SendInput", hr);
+        return false;
+    }
+
+    // Put the caret after the inserted text
+    pRange->Collapse(ec, TF_ANCHOR_END);
+    TF_SELECTION newSelection;
+    newSelection.range = pRange;
+    newSelection.style.ase = TF_AE_NONE;
+    newSelection.style.fInterimChar = FALSE;
+    m_pContext->SetSelection(ec, 1, &newSelection);
+    pRange->Release();
+
+    // Verify. The edit is done either way, so don't also inject keys for this one, but use
+    // SendInput from now on if the app didn't apply it.
+    std::wstring after;
+    ReadDocumentSuffix(ec, static_cast<int>(expected.size()), after);
+    if (after != expected)
+    {
+        DEBUG_LOG(L"TSF edit didn't take effect - using SendInput in this app from now on");
+        m_pTextService->m_tsfEditUnreliable = true;
+    }
+    else
+    {
+        DEBUG_LOG(L"Applied edit through TSF (deleted " + std::to_wstring(deleteCount) +
+                  L", inserted " + std::to_wstring(text.size()) + L")");
+    }
+    return true;
+}

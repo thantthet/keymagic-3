@@ -54,6 +54,7 @@ private:
     // Text manipulation methods
     void SendBackspaces(int count, ULONG_PTR dwExtraInfo = 0, DWORD* pLastSendTime = nullptr);
     void SendUnicodeText(const std::wstring& text, ULONG_PTR dwExtraInfo = 0, DWORD* pLastSendTime = nullptr);
+    bool TryTsfEdit(TfEditCookie ec, int deleteCount, const std::wstring& text);
     
     // Document reading methods
     HRESULT ReadDocumentSuffix(TfEditCookie ec, int maxChars, std::wstring &text);

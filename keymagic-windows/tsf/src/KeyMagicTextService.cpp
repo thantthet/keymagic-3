@@ -53,6 +53,8 @@ CKeyMagicTextService::CKeyMagicTextService()
     m_inputDisplayAttributeAtom = TF_INVALID_GUIDATOM;
     
     m_isProcessingKey = false;
+    m_forceSendInput = false;
+    m_tsfEditUnreliable = false;
     m_lastTerminationSpaceTime = 0;
     m_isWindows10 = IsWindows10();
     
@@ -1524,6 +1526,7 @@ void CKeyMagicTextService::ReloadRegistrySettings()
     
     // Determine UseCompositionEditSession based on current process
     m_useCompositionEditSession = ShouldUseCompositionEditSession();
+    m_forceSendInput = ShouldForceSendInput();
     
     // Apply settings
     UpdateSettings(defaultKeyboard);
@@ -1585,6 +1588,26 @@ bool CKeyMagicTextService::ShouldUseCompositionEditSession()
     }
     
     return false;  // Default to direct mode
+}
+
+// Apps that must get direct-mode edits as injected keys, even if they have a full TSF text store
+bool CKeyMagicTextService::ShouldForceSendInput()
+{
+    std::vector<std::wstring> hosts;
+    if (!RegistryUtils::ReadKeyMagicSetting(L"SendInputHosts", hosts))
+        return false;
+
+    std::wstring processToCheck = ProcessDetector::GetEffectiveProcessName();
+    for (auto host : hosts)
+    {
+        std::transform(host.begin(), host.end(), host.begin(), ::towlower);
+        if (processToCheck == host)
+        {
+            DEBUG_LOG(L"Process found in SendInput list: " + processToCheck);
+            return true;
+        }
+    }
+    return false;
 }
 
 // Event monitoring implementation

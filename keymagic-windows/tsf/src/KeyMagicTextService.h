@@ -125,6 +125,13 @@ private:
     
     // Edit session mode flag
     bool m_useCompositionEditSession;  // If true, use CCompositionEditSession; if false, use CDirectEditSession
+
+    // Direct mode edits text through TSF in apps with a full TSF text store, and with injected
+    // keys (SendInput) otherwise. m_forceSendInput comes from the SendInputHosts setting;
+    // m_tsfEditUnreliable is set when a TSF edit didn't take effect in this process.
+    bool m_forceSendInput;
+    bool m_tsfEditUnreliable;
+    bool ShouldForceSendInput();
     
     // Display attributes
     ITfDisplayAttributeInfo **m_ppDisplayAttributeInfo;
