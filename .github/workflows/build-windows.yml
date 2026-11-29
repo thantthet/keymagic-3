@@ -302,7 +302,7 @@ jobs:
 
   sign-installer:
     needs: build-installer
-    if: inputs.sign
+    if: ${{ !cancelled() && inputs.sign && needs.build-installer.result == 'success' }}
     runs-on: windows-latest
     name: Sign Final Installer
     
@@ -349,7 +349,7 @@ jobs:
   # Finalize unsigned installer when signing is disabled
   finalize-unsigned:
     needs: build-installer
-    if: ${{ !inputs.sign }}
+    if: ${{ !cancelled() && !inputs.sign && needs.build-installer.result == 'success' }}
     runs-on: ubuntu-latest
     name: Finalize Unsigned Installer
     
