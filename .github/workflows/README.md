@@ -33,7 +33,7 @@ This directory contains GitHub Actions workflows for building, testing, and rele
   - TSF DLLs for x64 and ARM64
   - GUI executables for both architectures
   - Tray manager executables for both architectures
-  - ARM64X forwarder DLL
+  - Native ARM64X TSF DLL (one DLL for ARM64 and x64 apps on ARM64 Windows)
   - Unified installer supporting both architectures
 
 #### Linux Build (`build-linux.yml`)
@@ -93,7 +93,7 @@ All pull requests automatically trigger:
 
 ## Architecture Support
 
-- **Windows**: x64, ARM64 (with ARM64X forwarder)
+- **Windows**: x64, ARM64 (native ARM64X TSF DLL)
 - **Linux**: amd64, arm64
 - **macOS**: Universal binary (Intel + Apple Silicon)
 
