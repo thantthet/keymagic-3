@@ -149,9 +149,10 @@ keymagic_ffi_process_key(EngineHandle* engine, guint keyval, guint keycode,
     memset(result, 0, sizeof(KeyProcessingResult));
     
     /* Check for unsupported modifiers before processing */
-    /* Only support: no modifiers, Shift, Ctrl, Alt, and their combinations */
-    guint supported_modifiers = IBUS_SHIFT_MASK | IBUS_CONTROL_MASK | IBUS_MOD1_MASK | 
-                               IBUS_LOCK_MASK | IBUS_RELEASE_MASK;
+    /* Only support: no modifiers, Shift, Ctrl, Alt, and their combinations.
+     * Lock states (Caps Lock, Num Lock = MOD2) are tolerated, not treated as modifiers. */
+    guint supported_modifiers = IBUS_SHIFT_MASK | IBUS_CONTROL_MASK | IBUS_MOD1_MASK |
+                               IBUS_LOCK_MASK | IBUS_MOD2_MASK | IBUS_RELEASE_MASK;
     if (modifiers & ~supported_modifiers) {
         g_debug("%s: Skipping engine processing for unsupported modifiers: 0x%x", LOG_TAG, modifiers);
         
@@ -184,7 +185,8 @@ keymagic_ffi_process_key(EngineHandle* engine, guint keyval, guint keycode,
     
     /* Check if any modifier except Shift is pressed */
     /* IBus modifier masks: CONTROL, MOD1(Alt), MOD2(NumLock), MOD3, MOD4, MOD5, SUPER, HYPER, META */
-    guint non_shift_modifiers = modifiers & ~(IBUS_SHIFT_MASK | IBUS_LOCK_MASK | IBUS_RELEASE_MASK);
+    guint non_shift_modifiers = modifiers & ~(IBUS_SHIFT_MASK | IBUS_LOCK_MASK | IBUS_MOD2_MASK |
+                                              IBUS_RELEASE_MASK);
     
     /* Convert keyval to character - for ASCII printable chars */
     /* Only pass character when no modifiers (except Shift and CapsLock) are pressed */

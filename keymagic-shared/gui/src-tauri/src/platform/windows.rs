@@ -8,10 +8,6 @@ use winreg::enums::*;
 use winreg::RegKey;
 use keymagic_core::hotkey::HotkeyBinding;
 
-#[path = "windows_registry_permissions.rs"]
-mod windows_registry_permissions;
-use windows_registry_permissions::apply_keymagic_registry_permissions;
-
 use windows::Win32::System::Registry::{
     RegQueryValueExW, RegSetValueExW, REG_MULTI_SZ, REG_VALUE_TYPE,
 };
@@ -224,13 +220,6 @@ impl WindowsBackend {
         
         log::info!("Keyboards directory path saved to registry: {}", keyboards_dir.display());
         
-        // Apply permissions for low integrity access (for SearchHost.exe and similar)
-        // This allows very low integrity processes to read our registry keys
-        if let Err(e) = apply_keymagic_registry_permissions() {
-            // Log the error but don't fail - permissions might not be settable in some environments
-            log::warn!("Failed to set registry permissions for low integrity access: {}", e);
-        }
-        
         Ok(Self { registry_key })
     }
     
@@ -250,7 +239,6 @@ impl WindowsBackend {
             },
             composition_mode: CompositionModeConfig {
                 enabled_hosts: vec![
-                    "ms-teams.exe".to_string(),
                     "excel.exe".to_string(),
                 ],
             },
@@ -344,12 +332,16 @@ impl Platform for WindowsBackend {
                         continue;
                     };
                     
+                    let enabled = kb_key.get_value::<u32, _>(KEYBOARD_ENABLED_VALUE)
+                        .map(|v| v != 0)
+                        .unwrap_or(true);
                     let keyboard = InstalledKeyboard {
                         id: name.clone(),
                         name: kb_key.get_value(KEYBOARD_NAME_VALUE).unwrap_or(name),
                         filename,
                         hotkey: kb_key.get_value(KEYBOARD_HOTKEY_VALUE).ok(),
                         hash: kb_key.get_value(KEYBOARD_HASH_VALUE).unwrap_or_default(),
+                        enabled,
                     };
                     config.keyboards.installed.push(keyboard);
                 }
@@ -457,7 +449,7 @@ impl Platform for WindowsBackend {
             let _ = kb_key.delete_value(KEYBOARD_PATH_VALUE);
             
             kb_key.set_value(KEYBOARD_HASH_VALUE, &keyboard.hash)?;
-            kb_key.set_value(KEYBOARD_ENABLED_VALUE, &1u32)?; // Always enabled for now
+            kb_key.set_value(KEYBOARD_ENABLED_VALUE, &(keyboard.enabled as u32))?;
             
             if let Some(ref hotkey) = keyboard.hotkey {
                 kb_key.set_value(KEYBOARD_HOTKEY_VALUE, hotkey)?;
@@ -467,12 +459,6 @@ impl Platform for WindowsBackend {
         // Save composition mode hosts as REG_MULTI_SZ
         if !config.composition_mode.enabled_hosts.is_empty() {
             write_multi_string_value(&settings_key, "CompositionModeHosts", &config.composition_mode.enabled_hosts)?;
-        }
-        
-        // Reapply permissions after saving (in case new keys were created)
-        // This ensures SearchHost.exe and other low integrity processes can read the keys
-        if let Err(e) = apply_keymagic_registry_permissions() {
-            log::warn!("Failed to update registry permissions after save: {}", e);
         }
         
         Ok(())

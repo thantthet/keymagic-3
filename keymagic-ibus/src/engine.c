@@ -468,19 +468,26 @@ keymagic_engine_process_key_event(IBusEngine* ibus_engine, guint keyval,
         if (keymagic_engine_should_commit(keyval, result.is_processed, result.composing_text)) {
             g_debug("%s: Committing composition", LOG_TAG);
             
+            /* An unmatched space is passed through to the app, which inserts it.
+             * The engine still tracks it at the end of the composing text, so
+             * commit the text without it to avoid a double space. */
+            gchar* commit_text = g_strdup(result.composing_text);
+            if (keyval == IBUS_KEY_space && !result.is_processed) {
+                gsize len = strlen(commit_text);
+                if (len > 0 && commit_text[len - 1] == ' ') {
+                    commit_text[len - 1] = '\0';
+                }
+            }
+            
             /* Update preedit with the final composing text before committing */
-            keymagic_engine_update_preedit(engine, result.composing_text);
+            keymagic_engine_update_preedit(engine, commit_text);
+            g_free(commit_text);
             
             /* Commit the composing text */
             keymagic_engine_commit_preedit(engine);
             
             /* Reset engine after commit */
             keymagic_ffi_reset_engine(engine->km_engine);
-            
-            /* For unprocessed space, commit space too */
-            if (keyval == IBUS_KEY_space && !result.is_processed) {
-                ibus_engine_commit_text(ibus_engine, ibus_text_new_from_string(" "));
-            }
         } else {
             /* Update preedit display */
             keymagic_engine_update_preedit(engine, result.composing_text);
@@ -795,6 +802,11 @@ config_file_changed_cb(GFileMonitor* monitor G_GNUC_UNUSED, GFile* file,
         
         /* Reload configuration */
         keymagic_engine_load_config(engine);
+
+        /* Rebuild IBus property menu so enabled/disabled toggles
+         * and keyboard install/remove changes are reflected without
+         * needing to re-enable the IME. */
+        keymagic_engine_update_properties(engine);
     }
 }
 
@@ -979,7 +991,11 @@ keymagic_engine_update_properties(KeyMagicEngine* engine)
         for (iter = config->installed_keyboards; iter != NULL; iter = iter->next) {
             InstalledKeyboard* kb = (InstalledKeyboard*)iter->data;
             if (!kb || !kb->id) continue;
-            
+            if (!kb->enabled) {
+                g_debug("%s: Skipping disabled keyboard: %s", LOG_TAG, kb->id);
+                continue;
+            }
+
             /* Create property key */
             gchar* prop_key = g_strdup_printf("keyboard.%s", kb->id);
             

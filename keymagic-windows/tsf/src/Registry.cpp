@@ -13,6 +13,7 @@
 #include <fstream>
 #include <aclapi.h>
 #include <sddl.h>
+#include <accctrl.h>
 
 // List of categories to register the text service under
 static const GUID* g_SupportedCategories[] = {
@@ -92,21 +93,26 @@ BOOL SetRegValue(HKEY hKeyParent, LPCWSTR lpszKeyName, LPCWSTR lpszValueName, LP
 
 // Helper function to set directory permissions for EVERYONE, ALL APPLICATION PACKAGES, and Low Integrity
 // This preserves existing permissions while adding new ones
+// Also explicitly ensures the owner has full control (fixes directories broken by buggy permission code)
 static BOOL SetDirectoryPermissions(LPCWSTR pszDirectory)
 {
     BOOL bResult = FALSE;
     PACL pOldDacl = NULL;
     PACL pNewDacl = NULL;
     PSECURITY_DESCRIPTOR pSD = NULL;
-    EXPLICIT_ACCESS ea[4] = {0};
+    EXPLICIT_ACCESS ea[5] = {0};  // Increased to 5 to include owner
     PSID pEveryoneSID = NULL;
     PSID pAllAppsSID = NULL;
     PSID pLowIntegritySID = NULL;
     PSID pUntrustedSID = NULL;
+    PSID pCurrentUserSID = NULL;
     SID_IDENTIFIER_AUTHORITY SIDAuthWorld = SECURITY_WORLD_SID_AUTHORITY;
     SID_IDENTIFIER_AUTHORITY SIDAuthAppPackage = SECURITY_APP_PACKAGE_AUTHORITY;
     SID_IDENTIFIER_AUTHORITY SIDAuthMandatory = SECURITY_MANDATORY_LABEL_AUTHORITY;
     DWORD dwRes = 0;
+    HANDLE hToken = NULL;
+    PTOKEN_USER pTokenUser = NULL;
+    DWORD dwTokenUserSize = 0;
     
     // Get the existing DACL
     dwRes = GetNamedSecurityInfo(pszDirectory, SE_FILE_OBJECT,
@@ -117,6 +123,23 @@ static BOOL SetDirectoryPermissions(LPCWSTR pszDirectory)
     {
         // If we can't get existing permissions, still try to set new ones
         pOldDacl = NULL;
+    }
+    
+    // Get the current user's SID
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    {
+        // Get required buffer size
+        GetTokenInformation(hToken, TokenUser, NULL, 0, &dwTokenUserSize);
+        if (dwTokenUserSize > 0)
+        {
+            pTokenUser = (PTOKEN_USER)LocalAlloc(LPTR, dwTokenUserSize);
+            if (pTokenUser && GetTokenInformation(hToken, TokenUser, pTokenUser, dwTokenUserSize, &dwTokenUserSize))
+            {
+                // We have the current user's SID in pTokenUser->User.Sid
+                pCurrentUserSID = pTokenUser->User.Sid;
+            }
+        }
+        CloseHandle(hToken);
     }
     
     // Create SID for EVERYONE
@@ -148,40 +171,65 @@ static BOOL SetDirectoryPermissions(LPCWSTR pszDirectory)
                                   &pUntrustedSID))
         goto Cleanup;
     
+    // Set up permissions array
+    int nEntries = 0;
+    
+    // If we have the current user's SID, explicitly grant full control
+    // This fixes directories that lost owner permissions due to buggy code
+    // Use SET_ACCESS to replace any existing permissions for this user
+    if (pCurrentUserSID)
+    {
+        ea[nEntries].grfAccessPermissions = GENERIC_ALL;
+        ea[nEntries].grfAccessMode = SET_ACCESS;  // Replace existing entries for this SID
+        ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;  // Apply to this folder, subfolders and files
+        ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_USER;
+        ea[nEntries].Trustee.ptstrName = (LPWSTR)pCurrentUserSID;
+        nEntries++;
+    }
+    
     // Set up EXPLICIT_ACCESS for EVERYONE
-    ea[0].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
-    ea[0].grfAccessMode = GRANT_ACCESS;
-    ea[0].grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-    ea[0].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    ea[0].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-    ea[0].Trustee.ptstrName = (LPWSTR)pEveryoneSID;
+    // Use SET_ACCESS to avoid duplicate entries
+    ea[nEntries].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
+    ea[nEntries].grfAccessMode = SET_ACCESS;  // Replace existing entries for this SID
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;  // Apply to this folder, subfolders and files
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pEveryoneSID;
+    nEntries++;
     
     // Set up EXPLICIT_ACCESS for ALL APPLICATION PACKAGES
-    ea[1].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
-    ea[1].grfAccessMode = GRANT_ACCESS;
-    ea[1].grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-    ea[1].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    ea[1].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-    ea[1].Trustee.ptstrName = (LPWSTR)pAllAppsSID;
+    // Use SET_ACCESS to avoid duplicate entries
+    ea[nEntries].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
+    ea[nEntries].grfAccessMode = SET_ACCESS;  // Replace existing entries for this SID
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;  // Apply to this folder, subfolders and files
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pAllAppsSID;
+    nEntries++;
     
     // Set up EXPLICIT_ACCESS for Low Integrity
-    ea[2].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
-    ea[2].grfAccessMode = GRANT_ACCESS;
-    ea[2].grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-    ea[2].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    ea[2].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
-    ea[2].Trustee.ptstrName = (LPWSTR)pLowIntegritySID;
+    // Use SET_ACCESS to avoid duplicate entries
+    ea[nEntries].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
+    ea[nEntries].grfAccessMode = SET_ACCESS;  // Replace existing entries for this SID
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;  // Apply to this folder, subfolders and files
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pLowIntegritySID;
+    nEntries++;
     
     // Set up EXPLICIT_ACCESS for Untrusted Integrity
-    ea[3].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
-    ea[3].grfAccessMode = GRANT_ACCESS;
-    ea[3].grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-    ea[3].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    ea[3].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
-    ea[3].Trustee.ptstrName = (LPWSTR)pUntrustedSID;
+    // Use SET_ACCESS to avoid duplicate entries
+    ea[nEntries].grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
+    ea[nEntries].grfAccessMode = SET_ACCESS;  // Replace existing entries for this SID
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;  // Apply to this folder, subfolders and files
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pUntrustedSID;
+    nEntries++;
     
     // Add the new entries to the existing DACL (preserving existing permissions)
-    dwRes = SetEntriesInAcl(4, ea, pOldDacl, &pNewDacl);
+    dwRes = SetEntriesInAcl(nEntries, ea, pOldDacl, &pNewDacl);
     if (dwRes != ERROR_SUCCESS)
         goto Cleanup;
     
@@ -200,10 +248,227 @@ Cleanup:
     if (pAllAppsSID) FreeSid(pAllAppsSID);
     if (pLowIntegritySID) FreeSid(pLowIntegritySID);
     if (pUntrustedSID) FreeSid(pUntrustedSID);
+    if (pTokenUser) LocalFree(pTokenUser);  // This also frees pCurrentUserSID
     if (pNewDacl) LocalFree(pNewDacl);
     if (pSD) LocalFree(pSD);
     
     return bResult;
+}
+
+// Helper function to set registry key permissions for low integrity access
+static BOOL SetRegistryPermissions(HKEY hKey)
+{
+    BOOL bResult = FALSE;
+    PACL pOldDacl = NULL;
+    PACL pNewDacl = NULL;
+    PSECURITY_DESCRIPTOR pSD = NULL;
+    EXPLICIT_ACCESS ea[5] = {0};
+    PSID pEveryoneSID = NULL;
+    PSID pAllAppsSID = NULL;
+    PSID pLowIntegritySID = NULL;
+    PSID pUntrustedSID = NULL;
+    PSID pCurrentUserSID = NULL;
+    SID_IDENTIFIER_AUTHORITY SIDAuthWorld = SECURITY_WORLD_SID_AUTHORITY;
+    SID_IDENTIFIER_AUTHORITY SIDAuthAppPackage = SECURITY_APP_PACKAGE_AUTHORITY;
+    SID_IDENTIFIER_AUTHORITY SIDAuthMandatory = SECURITY_MANDATORY_LABEL_AUTHORITY;
+    DWORD dwRes = 0;
+    HANDLE hToken = NULL;
+    PTOKEN_USER pTokenUser = NULL;
+    DWORD dwTokenUserSize = 0;
+    
+    // Get the existing DACL
+    dwRes = GetSecurityInfo((HANDLE)hKey, SE_REGISTRY_KEY,
+                            DACL_SECURITY_INFORMATION,
+                            NULL, NULL, &pOldDacl, NULL, &pSD);
+    
+    if (dwRes != ERROR_SUCCESS)
+    {
+        // If we can't get existing permissions, still try to set new ones
+        pOldDacl = NULL;
+    }
+    
+    // Get the current user's SID
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    {
+        // Get required buffer size
+        GetTokenInformation(hToken, TokenUser, NULL, 0, &dwTokenUserSize);
+        if (dwTokenUserSize > 0)
+        {
+            pTokenUser = (PTOKEN_USER)LocalAlloc(LPTR, dwTokenUserSize);
+            if (pTokenUser && GetTokenInformation(hToken, TokenUser, pTokenUser, dwTokenUserSize, &dwTokenUserSize))
+            {
+                // We have the current user's SID in pTokenUser->User.Sid
+                pCurrentUserSID = pTokenUser->User.Sid;
+            }
+        }
+        CloseHandle(hToken);
+    }
+    
+    // Create SID for EVERYONE
+    if (!AllocateAndInitializeSid(&SIDAuthWorld, 1,
+                                  SECURITY_WORLD_RID,
+                                  0, 0, 0, 0, 0, 0, 0,
+                                  &pEveryoneSID))
+        goto Cleanup;
+    
+    // Create SID for ALL APPLICATION PACKAGES
+    if (!AllocateAndInitializeSid(&SIDAuthAppPackage, 2,
+                                  SECURITY_APP_PACKAGE_BASE_RID,
+                                  SECURITY_BUILTIN_PACKAGE_ANY_PACKAGE,
+                                  0, 0, 0, 0, 0, 0,
+                                  &pAllAppsSID))
+        goto Cleanup;
+    
+    // Create SID for Low Integrity Level
+    if (!AllocateAndInitializeSid(&SIDAuthMandatory, 1,
+                                  SECURITY_MANDATORY_LOW_RID,
+                                  0, 0, 0, 0, 0, 0, 0,
+                                  &pLowIntegritySID))
+        goto Cleanup;
+    
+    // Create SID for Untrusted Integrity Level
+    if (!AllocateAndInitializeSid(&SIDAuthMandatory, 1,
+                                  SECURITY_MANDATORY_UNTRUSTED_RID,
+                                  0, 0, 0, 0, 0, 0, 0,
+                                  &pUntrustedSID))
+        goto Cleanup;
+    
+    // Set up permissions array
+    int nEntries = 0;
+    
+    // Grant current user full control
+    if (pCurrentUserSID)
+    {
+        ea[nEntries].grfAccessPermissions = KEY_ALL_ACCESS;
+        ea[nEntries].grfAccessMode = SET_ACCESS;
+        ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+        ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_USER;
+        ea[nEntries].Trustee.ptstrName = (LPWSTR)pCurrentUserSID;
+        nEntries++;
+    }
+    
+    // Grant EVERYONE read access
+    ea[nEntries].grfAccessPermissions = KEY_READ;
+    ea[nEntries].grfAccessMode = SET_ACCESS;
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pEveryoneSID;
+    nEntries++;
+    
+    // Grant ALL APPLICATION PACKAGES read access
+    ea[nEntries].grfAccessPermissions = KEY_READ;
+    ea[nEntries].grfAccessMode = SET_ACCESS;
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pAllAppsSID;
+    nEntries++;
+    
+    // Grant Low Integrity read access
+    ea[nEntries].grfAccessPermissions = KEY_READ;
+    ea[nEntries].grfAccessMode = SET_ACCESS;
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pLowIntegritySID;
+    nEntries++;
+    
+    // Grant Untrusted Integrity read access
+    ea[nEntries].grfAccessPermissions = KEY_READ;
+    ea[nEntries].grfAccessMode = SET_ACCESS;
+    ea[nEntries].grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+    ea[nEntries].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[nEntries].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    ea[nEntries].Trustee.ptstrName = (LPWSTR)pUntrustedSID;
+    nEntries++;
+    
+    // Add the new entries to the existing DACL
+    dwRes = SetEntriesInAcl(nEntries, ea, pOldDacl, &pNewDacl);
+    if (dwRes != ERROR_SUCCESS)
+        goto Cleanup;
+    
+    // Set the new DACL for the registry key
+    dwRes = SetSecurityInfo((HANDLE)hKey, SE_REGISTRY_KEY,
+                           DACL_SECURITY_INFORMATION,
+                           NULL, NULL, pNewDacl, NULL);
+    
+    if (dwRes == ERROR_SUCCESS)
+    {
+        bResult = TRUE;
+    }
+    
+Cleanup:
+    if (pEveryoneSID) FreeSid(pEveryoneSID);
+    if (pAllAppsSID) FreeSid(pAllAppsSID);
+    if (pLowIntegritySID) FreeSid(pLowIntegritySID);
+    if (pUntrustedSID) FreeSid(pUntrustedSID);
+    if (pTokenUser) LocalFree(pTokenUser);  // This also frees pCurrentUserSID
+    if (pNewDacl) LocalFree(pNewDacl);
+    if (pSD) LocalFree(pSD);
+    
+    return bResult;
+}
+
+// Helper function to apply permissions to KeyMagic registry keys
+static void ApplyKeyMagicRegistryPermissions()
+{
+    HKEY hKeyMagic = NULL;
+    HKEY hSubKey = NULL;
+    DWORD dwDisposition;
+    
+    // Create or open the main KeyMagic key
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\KeyMagic", 0, NULL, 
+                        REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, NULL, 
+                        &hKeyMagic, &dwDisposition) == ERROR_SUCCESS)
+    {
+        // Set permissions on main key
+        SetRegistryPermissions(hKeyMagic);
+        
+        // Create or open Settings subkey
+        if (RegCreateKeyExW(hKeyMagic, L"Settings", 0, NULL,
+                           REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, NULL,
+                           &hSubKey, &dwDisposition) == ERROR_SUCCESS)
+        {
+            SetRegistryPermissions(hSubKey);
+            RegCloseKey(hSubKey);
+        }
+        
+        // Create or open Keyboards subkey
+        if (RegCreateKeyExW(hKeyMagic, L"Keyboards", 0, NULL,
+                           REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, NULL,
+                           &hSubKey, &dwDisposition) == ERROR_SUCCESS)
+        {
+            SetRegistryPermissions(hSubKey);
+            
+            // Enumerate and set permissions on each keyboard entry
+            DWORD dwIndex = 0;
+            WCHAR szKeyName[256];
+            DWORD cchKeyName;
+            HKEY hKbKey = NULL;
+            
+            while (TRUE)
+            {
+                cchKeyName = ARRAYSIZE(szKeyName);
+                if (RegEnumKeyExW(hSubKey, dwIndex, szKeyName, &cchKeyName, 
+                                 NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+                    break;
+                
+                if (RegOpenKeyExW(hSubKey, szKeyName, 0, KEY_ALL_ACCESS, &hKbKey) == ERROR_SUCCESS)
+                {
+                    SetRegistryPermissions(hKbKey);
+                    RegCloseKey(hKbKey);
+                }
+                
+                dwIndex++;
+            }
+            
+            RegCloseKey(hSubKey);
+        }
+        
+        RegCloseKey(hKeyMagic);
+    }
 }
 
 // Helper function to check if we're loaded through an ARM64X forwarder
@@ -267,26 +532,6 @@ static BOOL GetKeyboardIconPath(LPWSTR pszIconPath, DWORD cchIconPath)
         }
     }
     
-    // Construct the KeyMagic directory path
-    WCHAR szKeyMagicDir[MAX_PATH];
-    StringCchPrintf(szKeyMagicDir, ARRAYSIZE(szKeyMagicDir), L"%s\\KeyMagic", szAppData);
-    
-    // Create the directory if it doesn't exist
-    if (GetFileAttributes(szKeyMagicDir) == INVALID_FILE_ATTRIBUTES)
-    {
-        if (CreateDirectory(szKeyMagicDir, NULL))
-        {
-            // Set permissions for EVERYONE and ALL APPLICATION PACKAGES
-            SetDirectoryPermissions(szKeyMagicDir);
-        }
-    }
-    else
-    {
-        // Directory exists, ensure it has correct permissions
-        // This is important for upgrades or if permissions were changed
-        SetDirectoryPermissions(szKeyMagicDir);
-    }
-    
     // Construct the icon file path (same as GUI: %LOCALAPPDATA%\KeyMagic\keymagic-keyboard.ico)
     StringCchPrintf(pszIconPath, cchIconPath, L"%s\\KeyMagic\\keymagic-keyboard.ico", szAppData);
     
@@ -329,6 +574,33 @@ BOOL RegisterServer()
 
     if (!SetRegValue(HKEY_CLASSES_ROOT, szInprocServer, L"ThreadingModel", TEXTSERVICE_MODEL))
         return FALSE;
+
+    // Set directory permissions for KeyMagic folder
+    // This ensures the owner has write access (fixes crash from buggy permission code)
+    WCHAR szAppData[MAX_PATH];
+    if (SHGetFolderPath(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, szAppData) == S_OK)
+    {
+        WCHAR szKeyMagicDir[MAX_PATH];
+        StringCchPrintf(szKeyMagicDir, ARRAYSIZE(szKeyMagicDir), L"%s\\KeyMagic", szAppData);
+        
+        // Create the directory if it doesn't exist
+        if (GetFileAttributes(szKeyMagicDir) == INVALID_FILE_ATTRIBUTES)
+        {
+            if (CreateDirectory(szKeyMagicDir, NULL))
+            {
+                SetDirectoryPermissions(szKeyMagicDir);
+            }
+        }
+        else
+        {
+            // Directory exists, ensure it has correct permissions
+            SetDirectoryPermissions(szKeyMagicDir);
+        }
+    }
+    
+    // Apply registry permissions for low integrity access
+    // This allows SearchHost.exe and other sandboxed processes to read our settings
+    ApplyKeyMagicRegistryPermissions();
 
     return TRUE;
 }

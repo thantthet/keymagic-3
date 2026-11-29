@@ -21,6 +21,7 @@
 #include <tlhelp32.h>
 #include <functional>
 #include <shlobj.h>
+#include <VersionHelpers.h>
 
 CKeyMagicTextService::CKeyMagicTextService()
 {
@@ -52,7 +53,10 @@ CKeyMagicTextService::CKeyMagicTextService()
     m_inputDisplayAttributeAtom = TF_INVALID_GUIDATOM;
     
     m_isProcessingKey = false;
+    m_forceSendInput = false;
+    m_tsfEditUnreliable = false;
     m_lastTerminationSpaceTime = 0;
+    m_isWindows10 = IsWindows10();
     
     // Initialize event monitoring
     m_hRegistryUpdateEvent = nullptr;
@@ -456,14 +460,30 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
 
     *pfEaten = FALSE;
 
+    // Skip if vk is VK_PACKET
+    if (wParam == VK_PACKET)
+    {
+        DEBUG_LOG(L"VK_PACKET - skipping");
+        return S_OK;
+    }
+
     char character = MapVirtualKeyToChar(wParam, lParam);
     DEBUG_LOG_KEY(L"OnTestKeyDown", wParam, lParam, character);
 
     // Check if this is our own SendInput by examining the extra info
-    ULONG_PTR extraInfo = GetMessageExtraInfo();
-    if (extraInfo == KEYMAGIC_EXTRAINFO_SIGNATURE)
+    // Skip this check on Windows 10 due to unreliable GetMessageExtraInfo behavior
+    if (!m_isWindows10)
     {
-        return S_OK;
+        ULONG_PTR extraInfo = GetMessageExtraInfo();
+        if (extraInfo == KEYMAGIC_EXTRAINFO_SIGNATURE)
+        {
+            DEBUG_LOG(L"Skipping key event from our SendInput");
+            return S_OK;
+        }
+    }
+    else
+    {
+        DEBUG_LOG(L"Windows 10 detected - skipping signature check");
     }
     
     // Also check time-based filtering for VK_BACK as GetMessageExtraInfo is not reliable
@@ -490,6 +510,7 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
         // Skip modifier and function keys
         if (keyInput.shouldSkip)
         {
+            DEBUG_LOG(L"Modifier or function key - skipping");
             *pfEaten = FALSE;
             return S_OK;
         }
@@ -511,7 +532,57 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
         {
             // Use engine's decision on whether to consume the key
             *pfEaten = testOutput.is_processed ? TRUE : FALSE;
-            
+
+            // Direct mode: if a rule only inserts the key's own character (e.g. MyanSan's
+            // <VK_SPACE> => " "), let the app receive the real key instead of a synthetic
+            // one. Some apps (Subtitle Edit 5 / AvaloniaEdit) drop a synthetic space, and app
+            // shortcuts on that key keep working. OnKeyDown isn't called for a key we don't
+            // eat, so apply the key to the engine here.
+            if (!m_useCompositionEditSession && testOutput.is_processed &&
+                testOutput.action_type == 1 && testOutput.delete_count == 0 &&
+                testOutput.text && keyInput.character != 0 &&
+                testOutput.text[0] == keyInput.character && testOutput.text[1] == '\0')
+            {
+                DEBUG_LOG(L"Output equals the key's own character - passing the real key through");
+                ProcessKeyOutput output = {0};
+                if (keymagic_engine_process_key_win(m_pEngine, static_cast<int>(wParam),
+                        keyInput.character, keyInput.shift, keyInput.ctrl, keyInput.alt,
+                        keyInput.capsLock, &output) == KeyMagicResult_Success)
+                {
+                    if (output.text) keymagic_free_string(output.text);
+                    if (output.composing_text) keymagic_free_string(output.composing_text);
+                }
+                if (wParam == VK_SPACE)
+                {
+                    keymagic_engine_reset(m_pEngine);  // same as a committed space in direct mode
+                }
+                *pfEaten = FALSE;
+            }
+
+            // Direct mode: a key the engine doesn't handle goes to the app and OnKeyDown is
+            // never called, so the engine never sees it. For keys that end a word (Space,
+            // Enter, Tab, Esc) or edit/move by shortcut (Ctrl+A, Ctrl+V...), the engine's text
+            // no longer matches the document: reset it, or the next rule would act on stale
+            // text (e.g. ZawCode's "ZWNJ ေ ZWNJ ေ => ဗ" deleting the typed space).
+            else if (!m_useCompositionEditSession && !testOutput.is_processed &&
+                     (wParam == VK_SPACE || wParam == VK_RETURN || wParam == VK_TAB ||
+                      wParam == VK_ESCAPE || (keyInput.ctrl && !keyInput.alt)))
+            {
+                DEBUG_LOG(L"Unhandled word-ending or shortcut key in direct mode - resetting engine");
+                keymagic_engine_reset(m_pEngine);
+            }
+
+            // Composition mode: a key the engine doesn't handle (Space, Enter, Tab...) must
+            // still commit the open composition. OnKeyDown only runs for keys we claim here,
+            // so claim it; the edit session commits and then lets the app have the key unless
+            // it was a space already in the committed text.
+            if (m_useCompositionEditSession && !*pfEaten && m_pCompositionMgr &&
+                m_pCompositionMgr->IsComposing())
+            {
+                DEBUG_LOG(L"Unhandled key while composing - claiming it to commit the composition");
+                *pfEaten = TRUE;
+            }
+
             // Clean up
             if (testOutput.text) keymagic_free_string(testOutput.text);
             if (testOutput.composing_text) keymagic_free_string(testOutput.composing_text);
@@ -546,6 +617,13 @@ STDAPI CKeyMagicTextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lP
         return E_INVALIDARG;
 
     *pfEaten = FALSE;
+
+    // Skip if vk is VK_PACKET
+    if (wParam == VK_PACKET)
+    {
+        DEBUG_LOG(L"VK_PACKET - skipping");
+        return S_OK;
+    }
     
     // Mark that we're processing a key to help OnEndEdit
     m_isProcessingKey = true;
@@ -593,16 +671,16 @@ STDAPI CKeyMagicTextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lP
         }
     }
     
-    // TSF is now always enabled when selected - no need to check m_tsfEnabled
-    // The service is only active when user selects it from language bar
-    
     // Skip other keys with our signature
-    if (extraInfo == KEYMAGIC_EXTRAINFO_SIGNATURE)
+    // Skip this check on Windows 10 due to unreliable GetMessageExtraInfo behavior
+    if (!m_isWindows10)
     {
-        DEBUG_LOG(L"Skipping key event from our SendInput");
-        return S_OK;
+        if (extraInfo == KEYMAGIC_EXTRAINFO_SIGNATURE)
+        {
+            DEBUG_LOG(L"Skipping key event from our SendInput");
+            return S_OK;
+        }
     }
-    
     
     // Also check time-based filtering for VK_BACK as GetMessageExtraInfo is not reliable
     // Skip VK_BACK if we recently sent input (within 50ms)
@@ -890,10 +968,17 @@ HRESULT CKeyMagicTextService::RegisterPreservedKeys()
     // Process each keyboard
     for (const auto& keyboard : keyboards)
     {
+        // Skip disabled keyboards — they should not be activatable via hotkey
+        if (!keyboard.enabled)
+        {
+            DEBUG_LOG(L"Skipping hotkey registration for disabled keyboard: " + keyboard.id);
+            continue;
+        }
+
         // Determine hotkey to use
         std::wstring hotkeyToUse;
         bool hotkeyFromKM2 = false;
-        
+
         // Check if keyboard has a hotkey configured
         if (!keyboard.hotkey.empty())
         {
@@ -1441,9 +1526,10 @@ void CKeyMagicTextService::ReloadRegistrySettings()
     
     // Determine UseCompositionEditSession based on current process
     m_useCompositionEditSession = ShouldUseCompositionEditSession();
+    m_forceSendInput = ShouldForceSendInput();
     
     // Apply settings
-    UpdateSettings(defaultKeyboard.empty() ? nullptr : defaultKeyboard.c_str());
+    UpdateSettings(defaultKeyboard);
 }
 
 // Composition edit session determination
@@ -1481,7 +1567,6 @@ bool CKeyMagicTextService::ShouldUseCompositionEditSession()
         
         // Use default list of processes that should use composition mode
         std::vector<std::wstring> defaultProcesses = {
-            L"ms-teams.exe",
             L"excel.exe"
         };
         
@@ -1502,6 +1587,26 @@ bool CKeyMagicTextService::ShouldUseCompositionEditSession()
     }
     
     return false;  // Default to direct mode
+}
+
+// Apps that must get direct-mode edits as injected keys, even if they have a full TSF text store
+bool CKeyMagicTextService::ShouldForceSendInput()
+{
+    std::vector<std::wstring> hosts;
+    if (!RegistryUtils::ReadKeyMagicSetting(L"SendInputHosts", hosts))
+        return false;
+
+    std::wstring processToCheck = ProcessDetector::GetEffectiveProcessName();
+    for (auto host : hosts)
+    {
+        std::transform(host.begin(), host.end(), host.begin(), ::towlower);
+        if (processToCheck == host)
+        {
+            DEBUG_LOG(L"Process found in SendInput list: " + processToCheck);
+            return true;
+        }
+    }
+    return false;
 }
 
 // Event monitoring implementation
@@ -1695,4 +1800,47 @@ void CKeyMagicTextService::NotifyTrayManagerKeyboardChange()
     }
     
     m_pTrayClient->NotifyKeyboardChanged(m_currentKeyboardId);
+}
+
+bool CKeyMagicTextService::IsWindows10()
+{
+    // Get the actual Windows version using RtlGetVersion
+    // We use RtlGetVersion because GetVersionEx and IsWindows10OrGreater
+    // may not return accurate results without a proper manifest
+    typedef LONG(WINAPI *RtlGetVersionPtr)(PRTL_OSVERSIONINFOW);
+    
+    HMODULE hNtdll = GetModuleHandleW(L"ntdll.dll");
+    if (!hNtdll)
+    {
+        DEBUG_LOG(L"Failed to get ntdll.dll handle");
+        return false;
+    }
+    
+    RtlGetVersionPtr pRtlGetVersion = (RtlGetVersionPtr)GetProcAddress(hNtdll, "RtlGetVersion");
+    if (!pRtlGetVersion)
+    {
+        DEBUG_LOG(L"Failed to get RtlGetVersion function");
+        return false;
+    }
+    
+    RTL_OSVERSIONINFOW osvi;
+    ZeroMemory(&osvi, sizeof(RTL_OSVERSIONINFOW));
+    osvi.dwOSVersionInfoSize = sizeof(RTL_OSVERSIONINFOW);
+    
+    if (pRtlGetVersion(&osvi) != 0)
+    {
+        DEBUG_LOG(L"RtlGetVersion failed");
+        return false;
+    }
+    
+    // Windows 10 has major version 10 and build number < 22000
+    // Windows 11 has major version 10 and build number >= 22000
+    bool isWin10 = (osvi.dwMajorVersion == 10 && osvi.dwMinorVersion == 0 && osvi.dwBuildNumber < 22000);
+    
+    DEBUG_LOG(L"Windows version: " + std::to_wstring(osvi.dwMajorVersion) + L"." + 
+              std::to_wstring(osvi.dwMinorVersion) + L"." + 
+              std::to_wstring(osvi.dwBuildNumber) + 
+              (isWin10 ? L" (Windows 10)" : L" (Windows 11 or later)"));
+    
+    return isWin10;
 }

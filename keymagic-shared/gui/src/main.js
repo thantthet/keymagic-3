@@ -92,6 +92,24 @@ async function loadKeyboards() {
   try {
     keyboards = await invoke('get_keyboards');
     activeKeyboardId = await invoke('get_active_keyboard');
+    
+    // Auto-activate first enabled keyboard if none is active and keyboards exist
+    if (!activeKeyboardId && keyboards.length > 0) {
+      const enabledKeyboards = keyboards.filter(kb => kb.enabled !== false);
+      if (enabledKeyboards.length > 0) {
+        console.log('No active keyboard found, auto-activating first enabled keyboard');
+        const firstKeyboard = enabledKeyboards[0];
+        try {
+          await invoke('set_active_keyboard', { keyboardId: firstKeyboard.id });
+          activeKeyboardId = firstKeyboard.id;
+          await updateTrayMenu();
+          showToast(`Activated keyboard: ${firstKeyboard.name}`, 'info');
+        } catch (error) {
+          console.error('Failed to auto-activate keyboard:', error);
+        }
+      }
+    }
+    
     renderKeyboardList();
   } catch (error) {
     console.error('Failed to load keyboards:', error);
@@ -128,7 +146,8 @@ function createKeyboardCard(keyboard) {
   const isRecentlyAdded = recentlyAddedKeyboardIds.has(keyboard.id);
   
   const card = document.createElement('div');
-  card.className = `keyboard-card ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''}`;
+  const isEnabled = keyboard.enabled !== false;
+  card.className = `keyboard-card ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${!isEnabled ? 'disabled' : ''}`;
   card.dataset.keyboardId = keyboard.id;
   
   card.innerHTML = `
@@ -147,8 +166,8 @@ function createKeyboardCard(keyboard) {
       </div>
     </div>
     <div class="keyboard-meta">
-      <span class="keyboard-status ${isActive ? 'active' : ''}">
-        ${isActive ? 'Active' : 'Inactive'}
+      <span class="keyboard-status ${isActive ? 'active' : ''} ${!isEnabled ? 'disabled-status' : ''}">
+        ${!isEnabled ? 'Disabled' : isActive ? 'Active' : 'Inactive'}
       </span>
       ${(() => {
         // Determine what hotkey to display
@@ -180,12 +199,38 @@ function createKeyboardCard(keyboard) {
       })()}
     </div>
     <div class="keyboard-actions">
-      ${!isActive ? 
-        `<button class="btn btn-primary" onclick="activateKeyboard('${keyboard.id}')">Activate</button>` :
-        `<button class="btn btn-disabled" disabled>Active</button>`
+      ${!isEnabled ?
+        `<button class="btn btn-primary" onclick="toggleKeyboardEnabled('${keyboard.id}', true)">Enable</button>` :
+        !isActive ?
+          `<button class="btn btn-primary" onclick="activateKeyboard('${keyboard.id}')">Activate</button>` :
+          `<button class="btn btn-disabled" disabled>Active</button>`
       }
-      <button class="btn btn-secondary" onclick="viewKeyboardLayout('${keyboard.id}')">View Layout</button>
-      <button class="btn btn-secondary" onclick="removeKeyboard('${keyboard.id}')">Remove</button>
+      <button class="btn-icon" onclick="viewKeyboardLayout('${keyboard.id}')" title="View Layout" aria-label="View Layout">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
+          <path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/>
+          <path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/>
+          <path d="M7 16h10"/>
+        </svg>
+      </button>
+      ${isEnabled && !isActive ?
+        `<button class="btn-icon" onclick="toggleKeyboardEnabled('${keyboard.id}', false)" title="Disable" aria-label="Disable">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2v10"/>
+            <path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
+          </svg>
+        </button>` :
+        ''
+      }
+      <button class="btn-icon btn-icon--danger" onclick="removeKeyboard('${keyboard.id}')" title="Remove" aria-label="Remove">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18"/>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+          <line x1="10" y1="11" x2="10" y2="17"/>
+          <line x1="14" y1="11" x2="14" y2="17"/>
+        </svg>
+      </button>
     </div>
   `;
   
@@ -260,6 +305,18 @@ window.activateKeyboard = async function(keyboardId) {
   }
 }
 
+window.toggleKeyboardEnabled = async function(keyboardId, enabled) {
+  try {
+    await invoke('set_keyboard_enabled', { keyboardId, enabled });
+    await loadKeyboards();
+    await updateTrayMenu();
+    showToast(enabled ? 'Keyboard enabled' : 'Keyboard disabled', 'info');
+  } catch (error) {
+    console.error('Failed to toggle keyboard:', error);
+    showError('Failed to toggle keyboard: ' + error);
+  }
+}
+
 window.removeKeyboard = async function(keyboardId) {
   const keyboard = keyboards.find(k => k.id === keyboardId);
   if (!keyboard) return;
@@ -271,7 +328,25 @@ window.removeKeyboard = async function(keyboardId) {
   
   if (confirmed) {
     try {
+      const wasActive = keyboardId === activeKeyboardId;
       await invoke('remove_keyboard', { keyboardId });
+      
+      // If we removed the active keyboard and there are other enabled keyboards, activate one
+      if (wasActive) {
+        const remainingKeyboards = await invoke('get_keyboards');
+        const enabledKeyboards = remainingKeyboards.filter(kb => kb.enabled !== false);
+        if (enabledKeyboards.length > 0) {
+          console.log('Active keyboard was removed, activating another keyboard');
+          const nextKeyboard = enabledKeyboards[0];
+          try {
+            await invoke('set_active_keyboard', { keyboardId: nextKeyboard.id });
+            showToast(`Activated keyboard: ${nextKeyboard.name}`, 'info');
+          } catch (error) {
+            console.error('Failed to activate next keyboard:', error);
+          }
+        }
+      }
+      
       await loadKeyboards();
       await updateTrayMenu();
       showSuccess('Keyboard removed');
@@ -285,15 +360,28 @@ window.removeKeyboard = async function(keyboardId) {
 window.viewKeyboardLayout = async function(keyboardId) {
   const keyboard = keyboards.find(k => k.id === keyboardId);
   if (!keyboard) return;
-  
+
   try {
-    // Create a new window for keyboard layout
     const { WebviewWindow } = window.__TAURI__.webviewWindow;
-    
-    // Create a unique label for the window (only alphanumeric, -, /, :, _)
-    const windowLabel = `keyboard-layout-${keyboardId.replace(/[^a-zA-Z0-9]/g, '-')}-${Date.now()}`;
-    
-    // Create the window with keyboard ID as URL parameter
+
+    // Create a unique label for the window
+    const windowLabel = `keyboard-layout-${keyboardId.replace(/[^a-zA-Z0-9]/g, '-')}`;
+
+    // Check if window already exists and focus it
+    const existing = await WebviewWindow.getByLabel(windowLabel);
+    if (existing) {
+      await existing.setFocus();
+      return;
+    }
+
+    // Detect platform for decorations
+    const platformInfo = await invoke('get_platform_info');
+    const isMac = platformInfo && platformInfo.os === 'macos';
+
+    // Custom titlebar on all platforms.
+    // Windows/Linux: decorations: false hides native chrome — we draw the whole bar.
+    // macOS: keep native chrome for traffic lights, but use Overlay style + hiddenTitle
+    //        so our custom titlebar shares the same row as the traffic lights.
     const layoutWindow = new WebviewWindow(windowLabel, {
       url: `keyboard-layout.html?keyboardId=${encodeURIComponent(keyboardId)}`,
       title: `${keyboard.name} - Keyboard Layout`,
@@ -305,26 +393,40 @@ window.viewKeyboardLayout = async function(keyboardId) {
       resizable: true,
       minimizable: true,
       maximizable: true,
-      decorations: true,
+      decorations: isMac,
+      titleBarStyle: isMac ? 'Overlay' : undefined,
+      hiddenTitle: isMac ? true : undefined,
       alwaysOnTop: false,
       skipTaskbar: false
     });
-    
-    // Handle errors
+
     layoutWindow.once('tauri://error', (error) => {
       console.error('Failed to create keyboard layout window:', error);
       showError('Failed to open keyboard layout window');
     });
-    
   } catch (error) {
-    console.error('Failed to open keyboard layout window:', error);
-    showError('Failed to open keyboard layout window');
+    console.error('Failed to open keyboard layout:', error);
+    showError('Failed to open keyboard layout');
   }
 }
 
 
+
 // Event listener setup function
 function setupEventListeners() {
+  // Route external links (target="_blank") through the OS browser via the
+  // opener plugin. WKWebView on macOS does not open _blank links on its own.
+  document.addEventListener('click', async (e) => {
+    const link = e.target.closest('a[target="_blank"]');
+    if (!link || !link.href) return;
+    e.preventDefault();
+    try {
+      await invoke('plugin:opener|open_url', { url: link.href });
+    } catch (err) {
+      console.error('Failed to open URL:', err);
+    }
+  });
+
   // Add keyboard
   addKeyboardBtn.addEventListener('click', async () => {
     try {
@@ -341,9 +443,23 @@ function setupEventListeners() {
       
       if (selected) {
         try {
+          // Check if this will be the first keyboard
+          const wasEmpty = keyboards.length === 0;
+          
           const keyboard = await invoke('import_keyboard', { filePath: selected });
           // Mark this keyboard as recently added
           recentlyAddedKeyboardIds.add(keyboard.id);
+          
+          // Auto-activate if it's the first keyboard
+          if (wasEmpty) {
+            try {
+              await invoke('set_active_keyboard', { keyboardId: keyboard.id });
+              showToast(`Activated first keyboard: ${keyboard.name}`, 'info');
+            } catch (error) {
+              console.error('Failed to auto-activate first keyboard:', error);
+            }
+          }
+          
           await loadKeyboards();
           await updateTrayMenu();
           showSuccess('Keyboard added successfully');
@@ -1760,6 +1876,34 @@ window.toggleCollapsible = function(header) {
   section.classList.toggle('collapsed');
 }
 
+// Copy code to clipboard
+window.copyCode = async function(button) {
+  const codeBlock = button.parentElement.querySelector('code');
+  const text = codeBlock.textContent;
+  
+  try {
+    await navigator.clipboard.writeText(text);
+    
+    // Show success feedback
+    const originalHTML = button.innerHTML;
+    button.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z"/></svg>';
+    button.classList.add('copied');
+    
+    // Reset after 2 seconds
+    setTimeout(() => {
+      button.innerHTML = originalHTML;
+      button.classList.remove('copied');
+    }, 2000);
+  } catch (err) {
+    console.error('Failed to copy:', err);
+    // Fallback: select text
+    const range = document.createRange();
+    range.selectNode(codeBlock);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  }
+}
+
 
 // Settings Tab Management
 function initSettingsTabs() {
@@ -1830,10 +1974,24 @@ async function init() {
     const filePath = event.payload;
     
     try {
+      // Check if this will be the first keyboard
+      const wasEmpty = keyboards.length === 0;
+      
       // Add the keyboard
       const keyboard = await invoke('import_keyboard', { filePath: filePath });
       // Mark this keyboard as recently added
       recentlyAddedKeyboardIds.add(keyboard.id);
+      
+      // Auto-activate if it's the first keyboard
+      if (wasEmpty) {
+        try {
+          await invoke('set_active_keyboard', { keyboardId: keyboard.id });
+          showToast(`Activated first keyboard: ${keyboard.name}`, 'info');
+        } catch (error) {
+          console.error('Failed to auto-activate first keyboard:', error);
+        }
+      }
+      
       await loadKeyboards();
       await updateTrayMenu();
       showSuccess('Keyboard added successfully');
@@ -2142,10 +2300,23 @@ async function convertKmsFile(shouldImport) {
     if (shouldImport) {
       // Import the converted keyboard
       try {
+        // Check if this will be the first keyboard
+        const wasEmpty = keyboards.length === 0;
+        
         const keyboard = await invoke('import_keyboard', { filePath: outputPath });
         
         // Mark this keyboard as recently added
         recentlyAddedKeyboardIds.add(keyboard.id);
+        
+        // Auto-activate if it's the first keyboard
+        if (wasEmpty) {
+          try {
+            await invoke('set_active_keyboard', { keyboardId: keyboard.id });
+            showToast(`Activated first keyboard: ${keyboard.name}`, 'info');
+          } catch (error) {
+            console.error('Failed to auto-activate first keyboard:', error);
+          }
+        }
         
         // Switch to keyboards page
         switchPage('keyboards');

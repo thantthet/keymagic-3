@@ -15,17 +15,38 @@ private let LOG_TAG = "KeyMagicEngine"
 
 // Conditional logging for sensitive information
 #if DEBUG
-    // Debug build - show full information
+    // Debug build - show full information.
+    // Unified logging redacts NSLog arguments as <private>, so debug builds also
+    // append to ~/Library/Logs/KeyMagic3-debug.log where the values stay readable.
+    private let debugLogHandle: FileHandle? = {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/KeyMagic3-debug.log")
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        let handle = try? FileHandle(forWritingTo: url)
+        handle?.seekToEndOfFile()
+        return handle
+    }()
+
+    private func debugLog(_ line: String) {
+        NSLog("\(LOG_TAG): \(line)")
+        let stamp = String(format: "%.3f", Date().timeIntervalSince1970)
+        if let data = "\(stamp) \(line)\n".data(using: .utf8) {
+            debugLogHandle?.write(data)
+        }
+    }
+
     private func LOG_KEY_EVENT(_ keycode: UInt16, _ chars: String, _ modifiers: UInt) {
-        NSLog("\(LOG_TAG): Processing key event - keycode=\(keycode), chars='\(chars)', modifiers=0x\(String(format: "%08X", modifiers))")
+        debugLog("Processing key event - keycode=\(keycode), chars='\(chars)', modifiers=0x\(String(format: "%08X", modifiers))")
     }
-    
+
     private func LOG_TEXT(_ label: String, _ text: String) {
-        NSLog("\(LOG_TAG): \(label): \(text)")
+        debugLog("\(label): \(text)")
     }
-    
+
     private func LOG_DEBUG(_ message: String) {
-        NSLog("\(LOG_TAG): \(message)")
+        debugLog(message)
     }
 #else
     // Release build - redact sensitive key information
@@ -252,14 +273,11 @@ class KMInputController: IMKInputController {
             
             let processed = output.is_processed != 0
             
-            // In direct mode, insert ZWS for backspace and return false to prevent double deletion
-            // BUT skip the workaround if the last delete operation failed (let the app handle it)
-            if keycode == kVK_Delete && !useCompositionMode && event.type == .keyDown && processed && !deleteFailedLastTime {
-                LOG_DEBUG("Direct mode backspace - inserting ZWS and returning false")
-                client.insertText("\u{200B}", replacementRange: NSRange(location: NSNotFound, length: 0))
-                LOG_DEBUG("Key processing complete - consumed=FALSE (ZWS workaround)")
-                return false
-            } else if keycode == kVK_Delete && deleteFailedLastTime {
+            // In direct mode we've already applied the backspace's effect, so consume the key.
+            // (An earlier workaround inserted a ZWS and let the app's backspace delete it, but
+            // WebKit deletes a ZWS together with the character before it, losing real text.)
+            // If the deletion failed or was left to the app, let the backspace through instead.
+            if keycode == kVK_Delete && deleteFailedLastTime {
                 LOG_DEBUG("Last delete failed - letting backspace pass through without workaround")
                 return false
             }
@@ -308,15 +326,38 @@ class KMInputController: IMKInputController {
                     )
                     LOG_DEBUG("Replacement range: location=\(replacementRange.location), length=\(replacementRange.length)")
                     
-                    if textToInsert.isEmpty {
-                        // For pure deletion, use our helper method
-                        deleteCharacters(count: UInt32(output.delete_count), 
-                                       currentRange: currentRange, 
-                                       replacementRange: replacementRange, 
-                                       client: client)
+                    if textToInsert.isEmpty && output.delete_count == 1 && keycode == kVK_Delete {
+                        // A backspace that deletes exactly one unit is what the app's own
+                        // backspace does. Let it through instead of replacing text: some web
+                        // editors (e.g. Notion) insert rather than replace for small ranges.
+                        LOG_DEBUG("Single-unit backspace - letting the app handle it natively")
+                        deleteFailedLastTime = true  // makes handle() pass the key through
                     } else {
-                        // For replacement (delete + insert), this works well
-                        client.insertText(textToInsert, replacementRange: replacementRange)
+                        switch replaceBeforeCaret(deleteUnits: Int(output.delete_count),
+                                                  insert: textToInsert,
+                                                  caret: currentRange.location,
+                                                  appBackspaceFollows: keycode == kVK_Delete,
+                                                  client: client) {
+                        case .done:
+                            break
+                        case .appDeletesLastScalar:
+                            deleteFailedLastTime = true  // pass the key so the app deletes the rest
+                        case .notAttempted:
+                            // Couldn't read or safely widen the text before the caret (e.g. some
+                            // Safari fields): replace just the engine's range, as before.
+                            LOG_DEBUG("Context replacement not possible - plain replacement")
+                            if textToInsert.isEmpty {
+                                deleteFailedLastTime = true  // let the app's backspace delete instead
+                            } else {
+                                client.insertText(textToInsert, replacementRange: replacementRange)
+                            }
+                        case .failed:
+                            // The replacement was sent but the caret isn't where expected yet.
+                            // Chromium applies replacements asynchronously, so this usually means
+                            // "not applied yet", not "ignored". Don't also pass the backspace to
+                            // the app, or it deletes one more character.
+                            LOG_DEBUG("Replacement not confirmed yet - consuming the key")
+                        }
                     }
                 } else {
                     // Fallback: just insert text if we can't determine proper range
@@ -337,6 +378,19 @@ class KMInputController: IMKInputController {
         }
     }
     
+    /// Debug helper: log the caret position and the few units before it.
+    private func logClientState(_ label: String, client: IMKTextInput & NSObjectProtocol) {
+        #if DEBUG
+        let sel = client.selectedRange()
+        guard sel.location != NSNotFound else { LOG_DEBUG("\(label): no selection"); return }
+        let len = min(6, sel.location)
+        var actual = NSRange()
+        let before = client.string(from: NSRange(location: sel.location - len, length: len), actualRange: &actual) ?? "nil"
+        let units = before.unicodeScalars.map { String(format: "%04X", $0.value) }.joined(separator: " ")
+        LOG_DEBUG("\(label): caret=\(sel.location) before=[\(units)]")
+        #endif
+    }
+
     private func processOutputCompositionMode(_ output: inout ProcessKeyOutput, keycode: UInt16, client sender: (IMKTextInput & NSObjectProtocol)) {
         // Update composing text from engine
         if let composingTextPtr = output.composing_text {
@@ -362,105 +416,110 @@ class KMInputController: IMKInputController {
         }
     }
     
-    private func deleteCharacters(count: UInt32, currentRange: NSRange, replacementRange: NSRange, client: IMKTextInput & NSObjectProtocol) {
-        LOG_DEBUG("Pure deletion - attempting to delete \(count) UTF-16 units")
-        
-        var remainingUtf16ToDelete = Int(count)
-        var totalUtf16Deleted = 0
-        
-        // Primary method: Get text before cursor and replace with truncated version
-        while remainingUtf16ToDelete > 0 && currentRange.location > totalUtf16Deleted {
-            // Calculate how much text to request (in UTF-16 units)
-            let requestLength = min(remainingUtf16ToDelete + 20, Int(currentRange.location) - totalUtf16Deleted)
-            if requestLength <= 0 {
-                LOG_DEBUG("No more text available to delete")
-                break
-            }
-            
-            let requestRange = NSRange(
-                location: currentRange.location - totalUtf16Deleted - requestLength,
-                length: requestLength
-            )
-            
-            var actualRange = NSRange()
-            if let textBeforeCursor = client.string(from: requestRange, actualRange: &actualRange),
-               !textBeforeCursor.isEmpty {
-                LOG_DEBUG("Got text: '\(textBeforeCursor)' (chars: \(textBeforeCursor.count), utf16: \(textBeforeCursor.utf16.count), actual range: \(actualRange))")
-                
-                // Work directly with UTF-16 representation
-                let utf16Array = Array(textBeforeCursor.utf16)
-                let utf16Count = utf16Array.count
-                
-                // Calculate how many UTF-16 units we can delete
-                let utf16ToDelete = min(remainingUtf16ToDelete, utf16Count)
-                
-                // Prevent deleting all UTF-16 units (would result in empty insertText)
-                let safeUtf16ToDelete = (utf16ToDelete == utf16Count && utf16Count > 0) 
-                    ? max(0, utf16ToDelete - 1)
-                    : utf16ToDelete
-                
-                if safeUtf16ToDelete > 0 {
-                    // Create truncated UTF-16 array
-                    let truncatedUtf16 = Array(utf16Array.dropLast(safeUtf16ToDelete))
-                    
-                    // Convert back to String
-                    let truncatedText = String(utf16CodeUnits: truncatedUtf16, count: truncatedUtf16.count)
-                    let truncatedUtf16Count = truncatedUtf16.count
-                    
-                    LOG_DEBUG("Replacing with truncated text: '\(truncatedText)' (deleted \(safeUtf16ToDelete) utf16 units, remaining utf16 length: \(truncatedUtf16Count))")
-                    
-                    // Store the expected cursor position after deletion
-                    let expectedLocation = actualRange.location + truncatedUtf16Count
-                    
-                    // Replace the actual range with truncated text
-                    client.insertText(truncatedText, replacementRange: actualRange)
-                    
-                    // Verify the deletion happened by checking cursor position
-                    let newRange = client.selectedRange()
-                    if newRange.location == expectedLocation {
-                        // Success - cursor is where we expect
-                        remainingUtf16ToDelete -= safeUtf16ToDelete
-                        totalUtf16Deleted += safeUtf16ToDelete
-                        
-                        LOG_DEBUG("Deletion verified - cursor moved to expected position \(expectedLocation)")
-                        LOG_DEBUG("Deleted \(safeUtf16ToDelete) utf16 units, remaining: \(remainingUtf16ToDelete)")
-                    } else {
-                        // Deletion might have failed
-                        LOG_DEBUG("Deletion verification failed - expected cursor at \(expectedLocation), but got \(newRange.location)")
-                        
-                        // Try to calculate actual deletion based on cursor movement (in UTF-16 units)
-                        let actuallyDeletedUtf16 = Int(currentRange.location) - Int(newRange.location) - totalUtf16Deleted
-                        if actuallyDeletedUtf16 > 0 {
-                            remainingUtf16ToDelete -= actuallyDeletedUtf16
-                            totalUtf16Deleted += actuallyDeletedUtf16
-                            LOG_DEBUG("Partial deletion detected - actually deleted \(actuallyDeletedUtf16) utf16 units")
-                        } else {
-                            LOG_DEBUG("No deletion detected - stopping")
-                            break
-                        }
-                    }
-                    
-                    // Small delay to let the change propagate
-                    Thread.sleep(forTimeInterval: 0.001)
-                } else {
-                    LOG_DEBUG("Cannot delete from this text chunk (would result in empty string)")
-                    break
-                }
+    private enum ReplaceResult {
+        case done
+        /// Everything but the last scalar was deleted; the app's own backspace deletes that.
+        case appDeletesLastScalar
+        /// Nothing was changed: the text before the caret couldn't be read or safely widened.
+        case notAttempted
+        /// The replacement was sent but the caret didn't end where expected.
+        case failed
+    }
+
+    /// Replace the `deleteUnits` UTF-16 units before the caret with `insert`.
+    ///
+    /// The replaced range is widened backwards to the start of a grapheme cluster, and the
+    /// widened-in units are re-inserted unchanged. WebKit snaps a replacement range that starts
+    /// inside a cluster (e.g. at the U+1031 of "တေ") to the caret, so the app would insert instead
+    /// of replace. Never widens across a line break: block-based editors like Notion would move
+    /// the text into another block. Returns true if the caret ended where expected.
+    ///
+    /// A pure deletion at the start of a line or document has no earlier cluster to re-insert,
+    /// and apps ignore an empty replacement. If the key is a backspace the app will also handle
+    /// (`appBackspaceFollows`), keep the last scalar instead and let the app's backspace delete it.
+    private func replaceBeforeCaret(deleteUnits: Int, insert: String, caret: Int,
+                                    appBackspaceFollows: Bool,
+                                    client: IMKTextInput & NSObjectProtocol) -> ReplaceResult {
+        let requestLength = min(caret, deleteUnits + 32)
+        guard deleteUnits > 0, requestLength >= deleteUnits else { return .notAttempted }
+
+        var actualRange = NSRange()
+        guard let before = client.string(from: NSRange(location: caret - requestLength, length: requestLength),
+                                         actualRange: &actualRange),
+              actualRange.location != NSNotFound,
+              actualRange.location + actualRange.length == caret else {
+            LOG_DEBUG("Could not read text before caret")
+            return .notAttempted
+        }
+
+        let utf16 = Array(before.utf16)
+        let deleteStart = utf16.count - deleteUnits
+        guard deleteStart >= 0 else { return .notAttempted }
+
+        // UTF-16 offsets that start a character for both AppKit and ICU, plus the end. Apps
+        // drop or mis-apply a replacement that starts mid-character, and engines cluster
+        // Myanmar differently: WebKit (Safari, Notion) follows AppKit, which keeps "င်ပြေ" and
+        // "တော်" together; Chromium (Chrome, Electron apps) follows ICU like Swift's Character,
+        // which glues a ZWNJ and the following ေ onto the previous syllable ("င်‌ေ").
+        let nsBefore = before as NSString
+        var appKitStarts = Set<Int>()
+        var offset = 0
+        while offset < nsBefore.length {
+            appKitStarts.insert(offset)
+            let r = nsBefore.rangeOfComposedCharacterSequence(at: offset)
+            offset = max(r.location + r.length, offset + 1)
+        }
+        var boundaries: [Int] = []
+        offset = 0
+        for ch in before {
+            if appKitStarts.contains(offset) { boundaries.append(offset) }
+            offset += ch.utf16.count
+        }
+        boundaries.append(nsBefore.length)
+
+        // Start at the last cluster boundary at or before the deletion
+        guard var contextStart = boundaries.last(where: { $0 <= deleteStart }) else { return .notAttempted }
+        // For a backspace, end the replacement with a space and let the app's own backspace
+        // delete it. Chromium editors (e.g. Notion in Brave) run their backspace even when we
+        // consume the key, WebKit doesn't; this way both end with the same text. A space is
+        // deleted on its own everywhere; a combining mark could merge with the inserted text
+        // (Notion deleted "ေေ" as one).
+        // insertText("") is ignored by some apps, so a pure deletion otherwise re-inserts the
+        // previous cluster to keep the replacement non-empty.
+        var keptForApp = ""
+        if appBackspaceFollows {
+            keptForApp = " "
+        } else if insert.isEmpty && contextStart == deleteStart {
+            if let previous = boundaries.last(where: { $0 < deleteStart }),
+               !String(utf16CodeUnits: Array(utf16[previous..<deleteStart]), count: deleteStart - previous)
+                   .contains(where: { $0.isNewline }) {
+                contextStart = previous
             } else {
-                LOG_DEBUG("Failed to get text from client or got empty text")
-                break
+                return .notAttempted
             }
         }
-        
-        if totalUtf16Deleted > 0 {
-            LOG_DEBUG("Successfully deleted \(totalUtf16Deleted) UTF-16 units using text replacement")
+
+        let context = String(utf16CodeUnits: Array(utf16[contextStart..<deleteStart]),
+                             count: deleteStart - contextStart)
+        if context.contains(where: { $0.isNewline }) {
+            LOG_DEBUG("Replacement would cross a line break - not replacing")
+            return .notAttempted
         }
-        
-        if remainingUtf16ToDelete > 0 {
-            LOG_DEBUG("Could not delete all requested UTF-16 units. Deleted: \(totalUtf16Deleted), Failed: \(remainingUtf16ToDelete)")
-            // Set flag to indicate deletion failure
-            deleteFailedLastTime = true
+
+        let newText = context + insert + keptForApp
+        let range = NSRange(location: actualRange.location + contextStart, length: utf16.count - contextStart)
+        LOG_DEBUG("Replacing range \(range) (context \(deleteStart - contextStart) units)")
+        client.insertText(newText, replacementRange: range)
+        logClientState("after replacement", client: client)
+
+        let expected = range.location + newText.utf16.count
+        let actual = client.selectedRange().location
+        if actual != expected {
+            LOG_DEBUG("Replacement verification failed - expected caret at \(expected), got \(actual)")
+            // The app's backspace still has to delete the kept scalar, applied or not yet
+            if keptForApp.isEmpty { return .failed }
         }
+        return keptForApp.isEmpty ? .done : .appDeletesLastScalar
     }
     
     // MARK: - Engine State Synchronization

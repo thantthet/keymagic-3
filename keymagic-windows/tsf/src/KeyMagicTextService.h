@@ -71,6 +71,7 @@ private:
     BOOL LoadKeyboard(const std::wstring& km2Path);
     BOOL LoadKeyboardByID(const std::wstring& keyboardId);
     void ResetEngine();
+    bool IsWindows10();
     
     
     // Key translation
@@ -124,6 +125,13 @@ private:
     
     // Edit session mode flag
     bool m_useCompositionEditSession;  // If true, use CCompositionEditSession; if false, use CDirectEditSession
+
+    // Direct mode edits text through TSF in apps with a full TSF text store, and with injected
+    // keys (SendInput) otherwise. m_forceSendInput comes from the SendInputHosts setting;
+    // m_tsfEditUnreliable is set when a TSF edit didn't take effect in this process.
+    bool m_forceSendInput;
+    bool m_tsfEditUnreliable;
+    bool ShouldForceSendInput();
     
     // Display attributes
     ITfDisplayAttributeInfo **m_ppDisplayAttributeInfo;
@@ -137,6 +145,7 @@ private:
     bool m_isProcessingKey;
     DWORD m_lastSendInputTime;
     DWORD m_lastTerminationSpaceTime;  // Timestamp when we send SPACE for composition termination
+    bool m_isWindows10;  // Flag to detect Windows 10 for signature filtering workaround
     
     // Event monitoring
     HANDLE m_hRegistryUpdateEvent;

@@ -153,6 +153,8 @@ HRESULT CCompositionEditSession::ProcessKey(TfEditCookie ec)
     // Process the output using secure debug macro
     DEBUG_LOG_ENGINE(output);
     
+    bool eatPassThroughSpace = false;
+
     // Handle composition based on engine's composing text
     if (output.composing_text && strlen(output.composing_text) > 0)
     {
@@ -169,10 +171,12 @@ HRESULT CCompositionEditSession::ProcessKey(TfEditCookie ec)
             // Determine text to commit
             std::wstring textToCommit = composingText;
             
-            // For space key that wasn't processed, append space to commit
+            // An unmatched space is passed through by the engine, but it is already the last
+            // character of the composing text. Commit it with the text and eat the key so the
+            // app doesn't insert a second space.
             if (m_wParam == VK_SPACE && !output.is_processed)
             {
-                textToCommit += L' ';
+                eatPassThroughSpace = true;
             }
             
             // Commit the text
@@ -220,7 +224,7 @@ HRESULT CCompositionEditSession::ProcessKey(TfEditCookie ec)
         }
     }
     
-    *m_pfEaten = output.is_processed ? TRUE : FALSE;
+    *m_pfEaten = (output.is_processed || eatPassThroughSpace) ? TRUE : FALSE;
     
     // Cleanup
     if (output.text) keymagic_free_string(output.text);
