@@ -556,7 +556,18 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
                 }
                 *pfEaten = FALSE;
             }
-            
+
+            // Composition mode: a key the engine doesn't handle (Space, Enter, Tab...) must
+            // still commit the open composition. OnKeyDown only runs for keys we claim here,
+            // so claim it; the edit session commits and then lets the app have the key unless
+            // it was a space already in the committed text.
+            if (m_useCompositionEditSession && !*pfEaten && m_pCompositionMgr &&
+                m_pCompositionMgr->IsComposing())
+            {
+                DEBUG_LOG(L"Unhandled key while composing - claiming it to commit the composition");
+                *pfEaten = TRUE;
+            }
+
             // Clean up
             if (testOutput.text) keymagic_free_string(testOutput.text);
             if (testOutput.composing_text) keymagic_free_string(testOutput.composing_text);
