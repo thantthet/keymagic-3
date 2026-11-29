@@ -60,6 +60,8 @@ target_link_libraries(KeyMagicTSF PRIVATE
     gdi32       # Graphics Device Interface for HUD
     shlwapi     # Path functions
     psapi       # Process information
+    bcrypt      # Rust std: random numbers
+    synchronization  # Rust std: WaitOnAddress / WakeByAddress
 )
 
 # Determine Rust target directory based on architecture
