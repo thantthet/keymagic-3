@@ -342,11 +342,21 @@ class KMInputController: IMKInputController {
                             break
                         case .appDeletesLastScalar:
                             deleteFailedLastTime = true  // pass the key so the app deletes the rest
-                        case .failed:
-                            LOG_DEBUG("Replacement failed")
+                        case .notAttempted:
+                            // Couldn't read or safely widen the text before the caret (e.g. some
+                            // Safari fields): replace just the engine's range, as before.
+                            LOG_DEBUG("Context replacement not possible - plain replacement")
                             if textToInsert.isEmpty {
                                 deleteFailedLastTime = true  // let the app's backspace delete instead
+                            } else {
+                                client.insertText(textToInsert, replacementRange: replacementRange)
                             }
+                        case .failed:
+                            // The replacement was sent but the caret isn't where expected yet.
+                            // Chromium applies replacements asynchronously, so this usually means
+                            // "not applied yet", not "ignored". Don't also pass the backspace to
+                            // the app, or it deletes one more character.
+                            LOG_DEBUG("Replacement not confirmed yet - consuming the key")
                         }
                     }
                 } else {
@@ -410,6 +420,9 @@ class KMInputController: IMKInputController {
         case done
         /// Everything but the last scalar was deleted; the app's own backspace deletes that.
         case appDeletesLastScalar
+        /// Nothing was changed: the text before the caret couldn't be read or safely widened.
+        case notAttempted
+        /// The replacement was sent but the caret didn't end where expected.
         case failed
     }
 
@@ -428,7 +441,7 @@ class KMInputController: IMKInputController {
                                     appBackspaceFollows: Bool,
                                     client: IMKTextInput & NSObjectProtocol) -> ReplaceResult {
         let requestLength = min(caret, deleteUnits + 32)
-        guard deleteUnits > 0, requestLength >= deleteUnits else { return .failed }
+        guard deleteUnits > 0, requestLength >= deleteUnits else { return .notAttempted }
 
         var actualRange = NSRange()
         guard let before = client.string(from: NSRange(location: caret - requestLength, length: requestLength),
@@ -436,39 +449,53 @@ class KMInputController: IMKInputController {
               actualRange.location != NSNotFound,
               actualRange.location + actualRange.length == caret else {
             LOG_DEBUG("Could not read text before caret")
-            return .failed
+            return .notAttempted
         }
 
         let utf16 = Array(before.utf16)
         let deleteStart = utf16.count - deleteUnits
-        guard deleteStart >= 0 else { return .failed }
+        guard deleteStart >= 0 else { return .notAttempted }
 
-        // UTF-16 offsets where grapheme clusters start, plus the end
-        var boundaries: [Int] = []
+        // UTF-16 offsets that start a character for both AppKit and ICU, plus the end. Apps
+        // drop or mis-apply a replacement that starts mid-character, and engines cluster
+        // Myanmar differently: WebKit (Safari, Notion) follows AppKit, which keeps "င်ပြေ" and
+        // "တော်" together; Chromium (Chrome, Electron apps) follows ICU like Swift's Character,
+        // which glues a ZWNJ and the following ေ onto the previous syllable ("င်‌ေ").
+        let nsBefore = before as NSString
+        var appKitStarts = Set<Int>()
         var offset = 0
+        while offset < nsBefore.length {
+            appKitStarts.insert(offset)
+            let r = nsBefore.rangeOfComposedCharacterSequence(at: offset)
+            offset = max(r.location + r.length, offset + 1)
+        }
+        var boundaries: [Int] = []
+        offset = 0
         for ch in before {
-            boundaries.append(offset)
+            if appKitStarts.contains(offset) { boundaries.append(offset) }
             offset += ch.utf16.count
         }
-        boundaries.append(offset)
+        boundaries.append(nsBefore.length)
 
         // Start at the last cluster boundary at or before the deletion
-        guard var contextStart = boundaries.last(where: { $0 <= deleteStart }) else { return .failed }
-        // insertText("") is ignored by some apps, so for a pure deletion that starts on a
-        // boundary, also re-insert the previous cluster to keep the replacement non-empty
+        guard var contextStart = boundaries.last(where: { $0 <= deleteStart }) else { return .notAttempted }
+        // For a backspace, end the replacement with a space and let the app's own backspace
+        // delete it. Chromium editors (e.g. Notion in Brave) run their backspace even when we
+        // consume the key, WebKit doesn't; this way both end with the same text. A space is
+        // deleted on its own everywhere; a combining mark could merge with the inserted text
+        // (Notion deleted "ေေ" as one).
+        // insertText("") is ignored by some apps, so a pure deletion otherwise re-inserts the
+        // previous cluster to keep the replacement non-empty.
         var keptForApp = ""
-        if insert.isEmpty && contextStart == deleteStart {
-            let deleted = String(utf16CodeUnits: Array(utf16[deleteStart...]), count: deleteUnits)
+        if appBackspaceFollows {
+            keptForApp = " "
+        } else if insert.isEmpty && contextStart == deleteStart {
             if let previous = boundaries.last(where: { $0 < deleteStart }),
                !String(utf16CodeUnits: Array(utf16[previous..<deleteStart]), count: deleteStart - previous)
                    .contains(where: { $0.isNewline }) {
                 contextStart = previous
-            } else if appBackspaceFollows, let last = deleted.unicodeScalars.last,
-                      deleteUnits > String(last).utf16.count {
-                keptForApp = String(last)
-                LOG_DEBUG("No context before deletion - keeping last scalar for the app's backspace")
             } else {
-                return .failed
+                return .notAttempted
             }
         }
 
@@ -476,7 +503,7 @@ class KMInputController: IMKInputController {
                              count: deleteStart - contextStart)
         if context.contains(where: { $0.isNewline }) {
             LOG_DEBUG("Replacement would cross a line break - not replacing")
-            return .failed
+            return .notAttempted
         }
 
         let newText = context + insert + keptForApp
@@ -489,7 +516,8 @@ class KMInputController: IMKInputController {
         let actual = client.selectedRange().location
         if actual != expected {
             LOG_DEBUG("Replacement verification failed - expected caret at \(expected), got \(actual)")
-            return .failed
+            // The app's backspace still has to delete the kept scalar, applied or not yet
+            if keptForApp.isEmpty { return .failed }
         }
         return keptForApp.isEmpty ? .done : .appDeletesLastScalar
     }
