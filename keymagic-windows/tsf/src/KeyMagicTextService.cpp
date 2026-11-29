@@ -557,6 +557,19 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
                 *pfEaten = FALSE;
             }
 
+            // Direct mode: a key the engine doesn't handle goes to the app and OnKeyDown is
+            // never called, so the engine never sees it. For keys that end a word (Space,
+            // Enter, Tab, Esc) or edit/move by shortcut (Ctrl+A, Ctrl+V...), the engine's text
+            // no longer matches the document: reset it, or the next rule would act on stale
+            // text (e.g. ZawCode's "ZWNJ ေ ZWNJ ေ => ဗ" deleting the typed space).
+            else if (!m_useCompositionEditSession && !testOutput.is_processed &&
+                     (wParam == VK_SPACE || wParam == VK_RETURN || wParam == VK_TAB ||
+                      wParam == VK_ESCAPE || (keyInput.ctrl && !keyInput.alt)))
+            {
+                DEBUG_LOG(L"Unhandled word-ending or shortcut key in direct mode - resetting engine");
+                keymagic_engine_reset(m_pEngine);
+            }
+
             // Composition mode: a key the engine doesn't handle (Space, Enter, Tab...) must
             // still commit the open composition. OnKeyDown only runs for keys we claim here,
             // so claim it; the edit session commits and then lets the app have the key unless
