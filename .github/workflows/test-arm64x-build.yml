@@ -1,0 +1,47 @@
+name: Test ARM64X Windows Build
+
+# Builds and signs the Windows installer from this branch without creating a
+# release: build-windows.yml only uploads artifacts. Remove this file before
+# merging the branch.
+
+on:
+  push:
+    branches:
+      - feature/win/single-arm64x-dll
+  workflow_dispatch:
+
+jobs:
+  # sign: true because build-windows.yml currently builds no installer when
+  # signing is off. On a non-main, non-tag ref SignPath uses the test-signing policy.
+  test-build:
+    name: Test Windows Build (ARM64X)
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      version: '0.0.1-test-arm64x'
+      sign: true
+    secrets: inherit
+
+  verify-artifacts:
+    name: Verify Build Artifacts
+    needs: test-build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: ./installer/
+
+      - name: Download TSF binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-binaries
+          path: ./binaries/
+
+      - name: Check artifacts
+        run: |
+          ls -la ./installer/ ./binaries/*
+          test -f ./binaries/arm64x/KeyMagicTSF.dll
+          test -f ./binaries/x64/KeyMagicTSF_x64.dll
+          ls ./installer/KeyMagic3-Setup-*.exe
