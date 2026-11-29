@@ -70,6 +70,8 @@ target_link_libraries(keymagic-tray PRIVATE
     ws2_32
     userenv
     ntdll
+    bcrypt           # Rust std: random numbers
+    synchronization  # Rust std: WaitOnAddress / WakeByAddress
     comctl32
     usp10
 )
