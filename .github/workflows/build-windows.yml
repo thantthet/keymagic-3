@@ -105,7 +105,7 @@ jobs:
           Copy-Item keymagic-windows/tray-manager/build-arm64/bin/Release/keymagic-tray.exe ./binaries-to-sign/keymagic-tray-arm64.exe
           
           # Native ARM64X TSF DLL (used on ARM64 systems; also serves x64 apps there)
-          Copy-Item target/release/KeyMagicTSF.dll ./binaries-to-sign/
+          Copy-Item keymagic-windows/target/release/KeyMagicTSF.dll ./binaries-to-sign/
           
           Write-Host "Binaries collected for signing (only those included in installer):"
           Get-ChildItem ./binaries-to-sign
@@ -259,7 +259,7 @@ jobs:
           # Create necessary directories
           New-Item -ItemType Directory -Force -Path keymagic-windows/tsf/build-x64/Release
           New-Item -ItemType Directory -Force -Path keymagic-windows/tsf/build-arm64/Release
-          New-Item -ItemType Directory -Force -Path target/release
+          New-Item -ItemType Directory -Force -Path keymagic-windows/target/release
           New-Item -ItemType Directory -Force -Path target/x86_64-pc-windows-msvc/release
           New-Item -ItemType Directory -Force -Path target/aarch64-pc-windows-msvc/release
           New-Item -ItemType Directory -Force -Path keymagic-windows/tray-manager/build-x64/bin/Release
@@ -275,7 +275,7 @@ jobs:
           Copy-Item ./signed-binaries/arm64/keymagic-tray.exe keymagic-windows/tray-manager/build-arm64/bin/Release/
           
           # Copy the native ARM64X TSF DLL (setup.iss installs it on ARM64 systems)
-          Copy-Item ./signed-binaries/arm64x/KeyMagicTSF.dll target/release/
+          Copy-Item ./signed-binaries/arm64x/KeyMagicTSF.dll keymagic-windows/target/release/
           
           Write-Host "Binaries placed for installer build"
         shell: pwsh
