@@ -1567,7 +1567,6 @@ bool CKeyMagicTextService::ShouldUseCompositionEditSession()
         
         // Use default list of processes that should use composition mode
         std::vector<std::wstring> defaultProcesses = {
-            L"ms-teams.exe",
             L"excel.exe"
         };
         
