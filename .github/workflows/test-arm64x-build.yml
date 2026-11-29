@@ -1,6 +1,6 @@
 name: Test ARM64X Windows Build
 
-# Builds and signs the Windows installer from this branch without creating a
+# Builds the (unsigned) Windows installer from this branch without creating a
 # release: build-windows.yml only uploads artifacts. Remove this file before
 # merging the branch.
 
@@ -11,14 +11,13 @@ on:
   workflow_dispatch:
 
 jobs:
-  # sign: true because build-windows.yml currently builds no installer when
-  # signing is off. On a non-main, non-tag ref SignPath uses the test-signing policy.
+  # Signing is off: test builds don't go through SignPath.
   test-build:
     name: Test Windows Build (ARM64X)
     uses: ./.github/workflows/build-windows.yml
     with:
       version: '0.0.1-test-arm64x'
-      sign: true
+      sign: false
     secrets: inherit
 
   verify-artifacts:
