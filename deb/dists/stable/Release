@@ -6,9 +6,9 @@ Version: 1.0
 Architectures: amd64 arm64
 Components: main
 Description: KeyMagic Input Method Repository
-Date: Mon, 30 Nov 2026 12:09:56 +0000
+Date: Mon, 30 Nov 2026 13:21:38 +0000
 SHA256:
- 1df2c727be86fe429a9395d15ccbdfb17c166f106d227a6728e5e8f2b6da49af 781 main/binary-amd64/Packages
- 95b9af6f85df9bd81fb6e7c56c56029efe133da37441c2488b923239ae0ad86e 547 main/binary-amd64/Packages.gz
- 41664ba58e52b05d9ef8cc35ecc9f27e054d17afe37778244e5c844c9177edac 781 main/binary-arm64/Packages
- 383d794795cc4fec004d0a9e1574d907f1c34f29501a83b4b773db682d03dce5 549 main/binary-arm64/Packages.gz
+ 76772a54fa70359ffaeef3827f88620a2c25342ba289c54316552015a2d93d95 781 main/binary-amd64/Packages
+ 5c5309dc9a8246ed353ed2e3ab290b7abdbf485a69a2c572c895c2fe262b77de 552 main/binary-amd64/Packages.gz
+ 5fdd1b85f8bd87b498804d740d6d908e7c77b11005c638c175f9be93c96f2d3f 781 main/binary-arm64/Packages
+ bb55ecdade6f756bef751e703423898693e19f64e750e27eec8c5f2b5654cff5 549 main/binary-arm64/Packages.gz

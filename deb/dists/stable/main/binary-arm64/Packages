@@ -4,10 +4,10 @@ Architecture: arm64
 Maintainer: Thant Thet Khin Zaw <contact@keymagic.net>
 Depends: libgtk-3-0, ibus (>= 1.5.0), libwebkit2gtk-4.1-0
 Filename: pool/main/k/keymagic3/keymagic3_0.0.12_arm64.deb
-Size: 5069006
-MD5sum: 133c00d7fda5d9ba62808638b9d1ea9f
-SHA1: 481da131ac764ca23dd10b5cc75b59f3c6f33763
-SHA256: 04879de7a86f61a38c06cbc3e5054fc0e8da13ba4103febb106174ab69cb569b
+Size: 5069042
+MD5sum: 0ce5fb07955c3a887d0e6f5457920833
+SHA1: d1989da903e97c0f0733ab4d3ed566268cbb598a
+SHA256: fad2c17234df448ec945f7e12e9ea6ceb2b6e6c1ecfd905f7be71054c9c9a207
 Section: utils
 Priority: optional
 Homepage: https://github.com/thantthet/keymagic-3
