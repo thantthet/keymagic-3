@@ -117,10 +117,9 @@ public class KMConfiguration {
     }
     
     // MARK: - Composition Mode Management
+    /// Apps use direct mode unless their bundle ID is in the composition mode list
+    /// (the same rule as on Windows). The old `direct_mode` list is no longer used.
     public func shouldUseCompositionMode(for bundleId: String) -> Bool {
-        NSLog("KeyMagic: Bundle ID: \(bundleId)")
-        NSLog("KeyMagic: Composition mode: \(String(describing: config?.compositionMode))")
-        // If no composition mode config, default to direct mode
         guard let compositionMode = config?.compositionMode else {
             return false
         }
@@ -128,22 +127,6 @@ public class KMConfiguration {
         // Check if the bundle ID is in the enabled list (case-insensitive)
         let lowercaseBundleId = bundleId.lowercased()
         return compositionMode.enabledHosts.contains { enabledHost in
-            enabledHost.lowercased() == lowercaseBundleId
-        }
-    }
-    
-    // MARK: - Direct Mode Management
-    public func shouldUseDirectMode(for bundleId: String) -> Bool {
-        NSLog("KeyMagic: Bundle ID: \(bundleId)")
-        NSLog("KeyMagic: Direct mode: \(String(describing: config?.directMode))")
-        // If no direct mode config, default to composition mode (return false)
-        guard let directMode = config?.directMode else {
-            return false
-        }
-        
-        // Check if the bundle ID is in the enabled list (case-insensitive)
-        let lowercaseBundleId = bundleId.lowercased()
-        return directMode.enabledHosts.contains { enabledHost in
             enabledHost.lowercased() == lowercaseBundleId
         }
     }
@@ -232,21 +215,7 @@ public class KMConfiguration {
                 enabledHosts: []
             ),
             directMode: DirectModeConfig(
-                enabledHosts: [
-                    "com.apple.Spotlight",
-                    "com.apple.finder",
-                    "com.apple.TextEdit",
-                    "com.microsoft.Word",
-                    "com.apple.Dictionary",
-                    "ru.keepcoder.Telegram",
-                    "com.tencent.xinWeChat",
-                    "com.tinyspeck.slackmacgap",
-                    "com.apple.Safari",
-                    "com.google.Chrome",
-                    "us.zoom.xos",
-                    "com.apple.dt.Xcode",
-                    "com.apple.AppStore"
-                ]
+                enabledHosts: []
             )
         )
         saveConfig()

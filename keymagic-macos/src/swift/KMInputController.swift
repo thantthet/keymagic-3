@@ -70,7 +70,10 @@ class KMInputController: IMKInputController {
     private var composingText: String = ""
     private var configObserver: NSObjectProtocol?
     private var currentBundleId: String = "unknown"
-    private var useCompositionMode: Bool = true
+    private var useCompositionMode: Bool = false
+    // True when this app is set to direct mode but uses composition because it
+    // can't report the caret position. Re-checked at word boundaries.
+    private var compositionIsFallback: Bool = false
     private var supportsTSMDocumentAccess: Bool = false
     private var deleteFailedLastTime: Bool = false
     private var metadataCache: [String: KeyboardMetadata] = [:]  // Cache keyboard metadata by ID
@@ -204,6 +207,10 @@ class KMInputController: IMKInputController {
         #if DEBUG
         LOG_DEBUG("Character: \(character) ('\(character > 0 ? String(UnicodeScalar(UInt8(character))) : "none")')")
         #endif
+        
+        // Direct mode edits text relative to the caret. If the app stops reporting
+        // it, switch to composition (which works anywhere) until the next word.
+        updateFallbackMode(client: client, engine: engine)
         
         // Synchronize engine state with client text before processing in direct mode
         if !useCompositionMode {
@@ -739,6 +746,32 @@ class KMInputController: IMKInputController {
         return "unknown"
     }
     
+    /// Direct mode needs the caret position to replace the text before it.
+    private func clientReportsCaret(_ client: IMKTextInput & NSObjectProtocol) -> Bool {
+        return client.selectedRange().location != NSNotFound
+    }
+    
+    /// Switches between direct mode and the composition fallback for apps that are set to
+    /// direct mode. Switching back only happens when nothing is being composed, so marked
+    /// text is never left behind.
+    private func updateFallbackMode(client: IMKTextInput & NSObjectProtocol,
+                                    engine: UnsafeMutablePointer<EngineHandle?>) {
+        if !useCompositionMode {
+            if !clientReportsCaret(client) {
+                LOG_DEBUG("Caret position unavailable - falling back to composition mode")
+                // Text already typed is in the app, not in a preedit; start fresh.
+                keymagic_engine_reset(engine)
+                useCompositionMode = true
+                compositionIsFallback = true
+            }
+        } else if compositionIsFallback && composingText.isEmpty && clientReportsCaret(client) {
+            LOG_DEBUG("Caret position available again - back to direct mode")
+            keymagic_engine_reset(engine)
+            useCompositionMode = false
+            compositionIsFallback = false
+        }
+    }
+    
     private func checkTSMDocumentAccess(_ client: (IMKTextInput & NSObjectProtocol)) -> Bool {
         // Check if the client supports TSMDocumentAccess using the proper API
         let supportsAccess = client.supportsProperty(TSMDocumentPropertyTag(kTSMDocumentSupportDocumentAccessPropertyTag))
@@ -775,7 +808,13 @@ class KMInputController: IMKInputController {
         
         // Detect client bundle ID and set input mode
         currentBundleId = getClientBundleIdentifier(client)
-        useCompositionMode = !KMConfiguration.shared.shouldUseDirectMode(for: currentBundleId)
+        compositionIsFallback = false
+        useCompositionMode = KMConfiguration.shared.shouldUseCompositionMode(for: currentBundleId)
+        if !useCompositionMode && !clientReportsCaret(client) {
+            LOG_DEBUG("Client doesn't report the caret position - using composition mode")
+            useCompositionMode = true
+            compositionIsFallback = true
+        }
         supportsTSMDocumentAccess = checkTSMDocumentAccess(client)
         
         LOG_DEBUG("Activated for bundle: \(currentBundleId), mode: \(useCompositionMode ? "Composition" : "Direct"), TSMDocumentAccess: \(supportsTSMDocumentAccess)")

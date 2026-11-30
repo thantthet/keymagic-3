@@ -60,21 +60,9 @@ impl MacOSBackend {
             composition_mode: CompositionModeConfig {
                 enabled_hosts: vec![],
             },
+            // Apps use direct mode unless listed in composition_mode (as on Windows).
             direct_mode: DirectModeConfig {
-                enabled_hosts: vec![
-                    "com.apple.Spotlight".to_string(),
-                    "com.apple.finder".to_string(),
-                    "com.apple.TextEdit".to_string(),
-                    "com.microsoft.Word".to_string(),
-                    "com.apple.Dictionary".to_string(),
-                    "ru.keepcoder.Telegram".to_string(),
-                    "com.tencent.xinWeChat".to_string(),
-                    "com.tinyspeck.slackmacgap".to_string(),
-                    "com.apple.Safari".to_string(),
-                    "us.zoom.xos".to_string(),
-                    "com.apple.dt.Xcode".to_string(),
-                    "com.apple.AppStore".to_string(),
-                ],
+                enabled_hosts: vec![],
             },
         }
     }

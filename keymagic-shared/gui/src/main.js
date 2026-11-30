@@ -77,11 +77,7 @@ window.switchPage = function(pageName) {
           loadIBusConfig();
         }
       } else if (activePanel === 'advanced' && platformInfo) {
-        if (platformInfo.os === 'macos') {
-          loadDirectModeHosts();
-        } else {
-          loadCompositionModeHosts();
-        }
+        loadCompositionModeHosts();
       }
     }
   }
@@ -499,11 +495,7 @@ async function loadSettings() {
     await loadCurrentVersion();
     
     // Load composition/direct mode hosts based on platform
-    if (platformInfo.os === 'macos') {
-      await loadDirectModeHosts();
-    } else {
-      await loadCompositionModeHosts();
-    }
+    await loadCompositionModeHosts();
     
     // Load preview window setting on Windows
     if (platformInfo.os === 'windows') {
@@ -1648,15 +1640,9 @@ function updatePlatformSpecificUI() {
   const directModeSection = document.getElementById('direct-mode-section');
   
   if (platformInfo.features.composition_mode) {
-    if (platformInfo.os === 'macos') {
-      // macOS: Show direct mode section, hide composition mode section
-      if (compositionSection) compositionSection.style.display = 'none';
-      if (directModeSection) directModeSection.style.display = 'block';
-    } else {
-      // Windows: Show composition mode section, hide direct mode section
-      if (compositionSection) compositionSection.style.display = 'block';
-      if (directModeSection) directModeSection.style.display = 'none';
-    }
+    // Direct mode is the default; the composition mode list holds the exceptions.
+    if (compositionSection) compositionSection.style.display = 'block';
+    if (directModeSection) directModeSection.style.display = 'none';
   } else {
     // Platform doesn't support composition mode at all
     if (compositionSection) compositionSection.style.display = 'none';
