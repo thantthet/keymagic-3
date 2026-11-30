@@ -1,13 +1,13 @@
 Package: keymagic3
-Version: 0.0.11
+Version: 0.0.12
 Architecture: arm64
 Maintainer: Thant Thet Khin Zaw <contact@keymagic.net>
 Depends: libgtk-3-0, ibus (>= 1.5.0), libwebkit2gtk-4.1-0
-Filename: pool/main/k/keymagic3/keymagic3_0.0.11_arm64.deb
-Size: 5136976
-MD5sum: 07c0538b665efacf1673607a52b36a13
-SHA1: bda12717d73b7eb0176cd08fde8f447e0f53f5fa
-SHA256: a2e454c99e056b8bd159cfe78ed993a5435322975de12d614e10ca882f8a4cdb
+Filename: pool/main/k/keymagic3/keymagic3_0.0.12_arm64.deb
+Size: 5069006
+MD5sum: 133c00d7fda5d9ba62808638b9d1ea9f
+SHA1: 481da131ac764ca23dd10b5cc75b59f3c6f33763
+SHA256: 04879de7a86f61a38c06cbc3e5054fc0e8da13ba4103febb106174ab69cb569b
 Section: utils
 Priority: optional
 Homepage: https://github.com/thantthet/keymagic-3
