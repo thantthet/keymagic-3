@@ -83,6 +83,19 @@ public class KMConfiguration {
         }
     }
     
+    /// Apps that use composition mode by default. Terminals report a caret position but
+    /// don't let an input method replace the text before it, so direct mode breaks there.
+    static let defaultCompositionHosts = [
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "com.mitchellh.ghostty",
+        "dev.warp.Warp-Stable",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "com.github.wez.wezterm",
+        "co.zeit.hyper",
+    ]
+    
     // MARK: - Singleton
     public static let shared = KMConfiguration()
     
@@ -173,6 +186,7 @@ public class KMConfiguration {
                 let data = try Data(contentsOf: configPath)
                 let decoder = PropertyListDecoder()
                 config = try decoder.decode(Config.self, from: data)
+                migrateToDirectModeDefault()
                 NSLog("KeyMagic: Loaded config with active keyboard: \(activeKeyboardId ?? "none")")
             } catch {
                 NSLog("KeyMagic: Failed to load config: \(error)")
@@ -182,6 +196,26 @@ public class KMConfiguration {
             // Create default config if it doesn't exist
             createDefaultConfig()
         }
+    }
+    
+    /// Configs from before direct mode became the default list the apps that used direct
+    /// mode. Give them the default composition list and clear the old list, so this runs once
+    /// and later edits to the composition list are kept.
+    private func migrateToDirectModeDefault() {
+        guard var current = config,
+              let oldDirectHosts = current.directMode?.enabledHosts, !oldDirectHosts.isEmpty else {
+            return
+        }
+        var hosts = current.compositionMode?.enabledHosts ?? []
+        for host in KMConfiguration.defaultCompositionHosts
+            where !hosts.contains(where: { $0.lowercased() == host.lowercased() }) {
+            hosts.append(host)
+        }
+        current.compositionMode = CompositionModeConfig(enabledHosts: hosts)
+        current.directMode = DirectModeConfig(enabledHosts: [])
+        config = current
+        NSLog("KeyMagic: Migrated config to direct mode by default")
+        saveConfig()
     }
     
     private func saveConfig() {
@@ -212,7 +246,7 @@ public class KMConfiguration {
                 installed: []
             ),
             compositionMode: CompositionModeConfig(
-                enabledHosts: []
+                enabledHosts: KMConfiguration.defaultCompositionHosts
             ),
             directMode: DirectModeConfig(
                 enabledHosts: []

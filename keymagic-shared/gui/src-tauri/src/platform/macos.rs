@@ -57,8 +57,18 @@ impl MacOSBackend {
                 last_used: Vec::new(),
                 installed: Vec::new(),
             },
+            // Terminals don't let an input method replace text before the caret.
             composition_mode: CompositionModeConfig {
-                enabled_hosts: vec![],
+                enabled_hosts: vec![
+                    "com.apple.Terminal".to_string(),
+                    "com.googlecode.iterm2".to_string(),
+                    "com.mitchellh.ghostty".to_string(),
+                    "dev.warp.Warp-Stable".to_string(),
+                    "net.kovidgoyal.kitty".to_string(),
+                    "org.alacritty".to_string(),
+                    "com.github.wez.wezterm".to_string(),
+                    "co.zeit.hyper".to_string(),
+                ],
             },
             // Apps use direct mode unless listed in composition_mode (as on Windows).
             direct_mode: DirectModeConfig {
