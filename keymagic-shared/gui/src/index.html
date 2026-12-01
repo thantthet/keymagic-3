@@ -120,263 +120,161 @@
           <div class="page-header" data-tauri-drag-region>
             <h1 data-tauri-drag-region>Settings</h1>
           </div>
-          
-          <!-- Settings Tabs -->
-          <div class="settings-tabs">
-            <button class="settings-tab active" data-tab="general">General</button>
-            <button class="settings-tab" data-tab="input-method">Input Method</button>
-            <button class="settings-tab" data-tab="advanced">Advanced</button>
-          </div>
-          
-          <div class="settings-content">
-            <!-- General Tab -->
-            <div class="settings-tab-panel active" data-panel="general">
-              <section class="settings-section">
-                <h2>Updates</h2>
-                <div class="setting-item">
-                  <div class="update-settings">
-                    <div class="update-card">
-                      <div class="update-card-content">
-                        <div class="update-version-info">
-                          <h3>KeyMagic 3</h3>
-                          <p class="current-version">Version <span id="current-version">Loading...</span></p>
-                        </div>
-                        <button class="btn btn-primary" onclick="checkForUpdates()">Check for Updates</button>
-                      </div>
-                      <div class="update-status-container" id="update-status-container" style="display: none;">
-                        <div class="update-status" id="update-status"></div>
-                      </div>
-                    </div>
-                  </div>
+
+          <!-- General -->
+          <section class="settings-group">
+            <h2>General</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">KeyMagic <span id="current-version"></span></div>
+                  <div class="settings-row-sub" id="update-status">Check whether a newer version is available</div>
                 </div>
-              </section>
+                <button class="btn btn-secondary" id="check-updates-btn" onclick="checkForUpdates()">Check for Updates</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Keyboards folder</div>
+                  <div class="settings-row-sub settings-path" id="keyboards-folder-path"></div>
+                </div>
+                <button class="btn btn-secondary" id="open-folder-btn" onclick="openKeyboardsFolder()">Open Folder</button>
+              </div>
             </div>
-            
-            <!-- Input Method Tab -->
-            <div class="settings-tab-panel" data-panel="input-method">
-              <section class="settings-section">
-                <h2>KeyMagic Language Settings</h2>
-              <div class="setting-item">
-                <div class="language-settings">
-                  <p class="setting-description" id="language-settings-description">Manage which languages KeyMagic appears under in Windows language settings.</p>
-                  
-                  <div class="language-selector-container">
-                    <div class="language-search-section">
-                      <input type="text" 
-                             id="language-search" 
-                             class="language-search-input" 
-                             placeholder="Search languages (e.g., English, Myanmar, 中文)..."
-                             autocomplete="off">
-                      <div id="language-search-results" class="language-search-results hidden">
-                        <!-- Search results will be inserted here -->
-                      </div>
-                    </div>
-                    
-                    <div class="enabled-languages-section">
-                      <h3>Enabled Languages</h3>
-                      <div id="enabled-languages-list" class="enabled-languages-list">
-                        <!-- Enabled languages will be listed here -->
-                      </div>
-                      <div id="language-changes-actions" class="language-changes-actions hidden">
-                        <p class="pending-changes-hint">You have pending changes. Click Apply to save them.</p>
-                        <button class="btn btn-primary" onclick="applyLanguageChanges()">Apply Changes</button>
-                        <button class="btn btn-secondary" onclick="cancelLanguageChanges()">Cancel</button>
-                      </div>
-                      <p class="setting-hint">KeyMagic will be available as an input method for these languages. Changes may require administrator privileges.</p>
-                    </div>
-                  </div>
-                  
-                  <div class="info-box collapsible-section collapsed" style="margin-top: 20px;">
-                    <div class="collapsible-header" onclick="toggleCollapsible(this)">
-                      <svg class="collapse-icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                        <path d="M4.646 5.646a.5.5 0 01.708 0L8 8.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z"/>
-                      </svg>
-                      <strong>
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="margin-right: 4px;">
-                          <path d="M8 0a8 8 0 100 16A8 8 0 008 0zM7 4h2v5H7V4zm0 6h2v2H7v-2z"/>
-                        </svg>
-                        How to activate KeyMagic
-                      </strong>
-                    </div>
-                    <div class="collapsible-content">
-                      <p>KeyMagic appears as a keyboard option in your Windows keyboard layouts list. To activate or deactivate KeyMagic, simply switch between input methods using the system tray menu or the 
-                        <span style="display: inline-flex; align-items: center; gap: 2px; font-family: monospace; background-color: rgba(0,0,0,0.05); padding: 2px 6px; border-radius: 3px;">
-                          <img src="assets/windows-logo.svg" width="14" height="14" style="display: inline-block; vertical-align: middle;">
-                          +Spacebar
-                        </span> 
-                        keyboard shortcut.</p>
-                      <div class="screenshot-container">
-                        <img src="assets/keymagic-in-system-tray.png" alt="KeyMagic in Windows system tray" class="help-screenshot">
-                      </div>
-                      <button class="btn btn-secondary" onclick="openWindowsInputSettings()">Open Windows Settings</button>
-                      <p>To switch between different KeyMagic keyboards, use KeyMagic tray menu or keyboard-specific hotkeys configured in the <a href="#" onclick="switchPage('keyboards'); return false;">Keyboards page</a>.</p>
-                    </div>
-                  </div>
+          </section>
+
+          <!-- macOS: input method component -->
+          <section class="settings-group" data-os="macos">
+            <h2>Input Method</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">KeyMagic input method</div>
+                  <div class="settings-row-sub" id="imk-status-text">Checking…</div>
                 </div>
+                <span class="status-pill" id="imk-status-pill" hidden></span>
               </div>
-              </section>
-              
-              <section class="settings-section" id="ibus-settings-section" style="display: none;">
-                <h2>IBus Configuration</h2>
-                <div class="setting-item">
-                  <div class="ibus-settings">
-                    <p class="setting-description">View and manage KeyMagic's IBus input method configuration.</p>
-                    
-                    <div class="ibus-info-card">
-                      <div class="ibus-info-content">
-                        <div class="ibus-info-item">
-                          <label>Display Symbol:</label>
-                          <span id="ibus-symbol" class="ibus-value">Loading...</span>
-                        </div>
-                        <div class="ibus-info-item">
-                          <label>Configuration File:</label>
-                          <span class="ibus-value mono">/usr/share/ibus/component/keymagic3.xml</span>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    <div class="info-box collapsible-section collapsed" style="margin-top: 16px;">
-                      <div class="collapsible-header" onclick="toggleCollapsible(this)">
-                        <svg class="collapse-icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M4.646 5.646a.5.5 0 01.708 0L8 8.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z"/>
-                        </svg>
-                        <strong>How to change the symbol</strong>
-                      </div>
-                      <div class="collapsible-content">
-                        <p>To change the KeyMagic display symbol in IBus:</p>
-                        <ol>
-                          <li>Edit the configuration file with sudo:
-                            <div class="code-block">
-                              <pre><code>sudo nano /usr/share/ibus/component/keymagic3.xml</code></pre>
-                              <button class="copy-btn" onclick="copyCode(this)" title="Copy to clipboard">
-                                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                                  <path d="M10.5 1h-5.5c-.55 0-1 .45-1 1v9c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1zm-.5 9h-4v-7h4v7z"/>
-                                  <path d="M14 4h-1v8c0 1.1-.9 2-2 2h-5v1c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1z"/>
-                                </svg>
-                              </button>
-                            </div>
-                          </li>
-                          <li>Find the <code>&lt;symbol&gt;</code> tag and change its value</li>
-                          <li>Save the file and restart IBus:
-                            <div class="code-block">
-                              <pre><code>ibus restart</code></pre>
-                              <button class="copy-btn" onclick="copyCode(this)" title="Copy to clipboard">
-                                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                                  <path d="M10.5 1h-5.5c-.55 0-1 .45-1 1v9c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1zm-.5 9h-4v-7h4v7z"/>
-                                  <path d="M14 4h-1v8c0 1.1-.9 2-2 2h-5v1c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1z"/>
-                                </svg>
-                              </button>
-                            </div>
-                          </li>
-                        </ol>
-                        <p><strong>Note:</strong> This requires administrator privileges and will affect all users on the system.</p>
-                      </div>
-                    </div>
-                  </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Input Sources</div>
+                  <div class="settings-row-sub">Add or remove KeyMagic from the macOS input menu</div>
                 </div>
-              </section>
-              
-              <section class="settings-section" id="imk-management-section" style="display: none;">
-                <h2>Input Method Management</h2>
-                <div class="setting-item">
-                  <div class="imk-management-settings">
-                    <p class="setting-description">Manage the KeyMagic Input Method Kit (IMK) component that enables typing in macOS applications.</p>
-                    
-                    <div class="imk-status-card">
-                      <div class="imk-status-content">
-                        <div class="imk-status-info">
-                          <h3>KeyMagic Input Method</h3>
-                          <p class="imk-status-text" id="imk-status-text">Checking status...</p>
-                        </div>
-                        <div class="imk-actions">
-                          <button class="btn btn-secondary" id="reinstall-imk-btn" onclick="reinstallIMK()" style="display: none;">
-                            Reinstall Input Method
-                          </button>
-                          <button class="btn btn-danger" id="uninstall-imk-btn" onclick="uninstallIMK()" style="display: none;">
-                            Uninstall Input Method
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    <div class="info-box" style="margin-top: 16px;">
-                      <p><strong>Note:</strong> The Input Method component is required for KeyMagic to work in macOS applications. You only need to uninstall it if you want to completely remove KeyMagic from your system. Uninstalling will disable KeyMagic typing functionality until it's reinstalled.</p>
-                    </div>
-                  </div>
+                <button class="btn btn-secondary" onclick="openInputSourcesSettings()">Open System Settings…</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label" id="reinstall-imk-label">Repair</div>
+                  <div class="settings-row-sub" id="reinstall-imk-sub">Reinstall the input method if typing stops working</div>
                 </div>
-              </section>
+                <button class="btn btn-secondary" id="reinstall-imk-btn" onclick="reinstallIMK()">Reinstall</button>
+              </div>
+              <div class="settings-row" id="uninstall-imk-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Uninstall input method</div>
+                  <div class="settings-row-sub">Removes KeyMagic from every app until you reinstall it</div>
+                </div>
+                <button class="btn btn-secondary danger-text" id="uninstall-imk-btn" onclick="uninstallIMK()">Uninstall…</button>
+              </div>
             </div>
-            
-            <!-- Advanced Tab -->
-            <div class="settings-tab-panel" data-panel="advanced">
-              <section class="settings-section" id="preview-window-section" style="display: none;">
-              <h2>Keyboard Preview</h2>
-              <div class="setting-item">
-                <div class="preview-window-settings">
-                  <p class="setting-description">Show a preview of the keyboard layout when hovering over the KeyMagic tray icon.</p>
-                  <div class="toggle-setting">
-                    <label class="toggle-switch">
-                      <input type="checkbox" id="preview-window-enabled" onchange="togglePreviewWindow()">
-                      <span class="toggle-slider"></span>
-                    </label>
-                    <label for="preview-window-enabled" class="toggle-label">Enable keyboard preview on hover</label>
-                  </div>
-                  <p class="setting-hint">When enabled, hovering over the KeyMagic icon in the system tray will show a visual preview of the active keyboard layout.</p>
+            <p class="settings-note">KeyMagic types through a macOS input method. Uninstall it only to remove KeyMagic completely.</p>
+          </section>
+
+          <!-- Windows: language profiles -->
+          <section class="settings-group" data-os="windows" data-feature="language_profiles">
+            <h2>Languages</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Show KeyMagic under these languages</div>
+                  <div class="settings-row-sub">KeyMagic appears in the Windows input switcher (Win+Space) for each one</div>
                 </div>
+                <button class="btn btn-secondary" id="add-language-btn">+ Add Language…</button>
               </div>
-            </section>
-            
-            <section class="settings-section" id="composition-mode-section">
-              <h2>Composition Mode</h2>
-              <div class="setting-item">
-                <div class="composition-mode-settings">
-                  <p class="setting-description">Configure which applications use composition mode (text appears with underline while typing) instead of direct mode.</p>
-                  <div class="process-list-container">
-                    <div class="process-list-header">
-                      <h3>Applications</h3>
-                      <button class="btn btn-secondary btn-sm" onclick="addHostToCompositionMode()">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M8 2a.5.5 0 01.5.5v5h5a.5.5 0 010 1h-5v5a.5.5 0 01-1 0v-5h-5a.5.5 0 010-1h5v-5A.5.5 0 018 2z"/>
-                        </svg>
-                        Add Application
-                      </button>
-                    </div>
-                    <div class="process-list" id="composition-mode-process-list">
-                      <!-- Process items will be inserted here -->
-                    </div>
-                    <p class="setting-hint">These applications will show text with an underline while typing. All other applications will use direct text input.</p>
-                  </div>
-                </div>
+              <div class="language-search-section" id="language-search-wrap" hidden>
+                <input type="text" id="language-search" class="language-search-input"
+                       placeholder="Search languages (e.g., English, Myanmar, 中文)…" autocomplete="off">
+                <div id="language-search-results" class="language-search-results hidden"></div>
               </div>
-            </section>
-            
-            <section class="settings-section" id="direct-mode-section" style="display: none;">
-              <h2>Direct Mode App Bundles</h2>
-              <div class="setting-item">
-                <div class="direct-mode-settings">
-                  <p class="setting-description">Configure which applications use direct mode (text appears immediately) instead of composition mode.</p>
-                  <div class="process-list-container">
-                    <div class="process-list-header">
-                      <h3>App Bundles</h3>
-                      <button class="btn btn-secondary btn-sm" onclick="addHostToDirectMode()">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M8 2a.5.5 0 01.5.5v5h5a.5.5 0 010 1h-5v5a.5.5 0 01-1 0v-5h-5a.5.5 0 010-1h5v-5A.5.5 0 018 2z"/>
-                        </svg>
-                        Add App Bundle
-                      </button>
-                    </div>
-                    <div class="process-list" id="direct-mode-process-list">
-                      <!-- Process items will be inserted here -->
-                    </div>
-                    <p class="setting-hint">These applications will use direct text input. All other applications will show text with an underline while typing.</p>
-                  </div>
-                </div>
+              <div class="language-chips" id="enabled-languages-list"></div>
+              <div class="language-changes-actions hidden" id="language-changes-actions">
+                <span>Changes aren't applied yet.</span>
+                <button class="btn btn-secondary btn-sm" onclick="cancelLanguageChanges()">Cancel</button>
+                <button class="btn btn-primary btn-sm" onclick="applyLanguageChanges()">Apply</button>
               </div>
-            </section>
             </div>
-          </div>
+            <p class="settings-note">Changing languages asks for administrator permission. <button class="kb-link inline" onclick="openWindowsInputSettings()">Open Windows input settings</button></p>
+          </section>
+
+          <!-- Linux: IBus -->
+          <section class="settings-group" data-os="linux">
+            <h2>IBus</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">KeyMagic engine</div>
+                  <div class="settings-row-sub" id="ibus-status-text">Checking…</div>
+                </div>
+                <span class="status-pill" id="ibus-status-pill" hidden></span>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Input Sources</div>
+                  <div class="settings-row-sub">Add KeyMagic as an input source in your desktop's keyboard settings</div>
+                </div>
+                <button class="btn btn-secondary" onclick="openLinuxKeyboardSettings()">Open Keyboard Settings</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Restart IBus</div>
+                  <div class="settings-row-sub">Reloads KeyMagic if typing stops working or after an update</div>
+                </div>
+                <button class="btn btn-secondary" id="restart-ibus-btn" onclick="restartIBus()">Restart</button>
+              </div>
+              <div class="settings-row settings-row-stacked">
+                <div class="settings-row-main">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">Indicator symbol</div>
+                    <div class="settings-row-sub">Shown in the top bar while KeyMagic is active</div>
+                  </div>
+                  <span class="ibus-symbol" id="ibus-symbol"></span>
+                </div>
+                <p class="settings-row-sub">The symbol is set for all users in the IBus component file. To change it, edit its &lt;symbol&gt; tag, then restart IBus:</p>
+                <div class="code-block">
+                  <pre><code>sudo nano /usr/share/ibus/component/keymagic3.xml</code></pre>
+                  <button class="copy-btn" onclick="copyCode(this)" title="Copy to clipboard" aria-label="Copy command">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="settings-note">KeyMagic types through IBus. Apps need IBus as their input method; GNOME uses it by default.</p>
+          </section>
+
+          <!-- Typing (macOS and Windows) -->
+          <section class="settings-group" data-os="macos windows" data-feature="composition_mode">
+            <h2>Typing</h2>
+            <div class="settings-card">
+              <div class="settings-row" data-os="windows">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Keyboard preview on tray hover</div>
+                  <div class="settings-row-sub">Shows the active keyboard's layout when you point at the tray icon</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="preview-window-enabled" onchange="togglePreviewWindow()" aria-label="Keyboard preview on tray hover">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Underline composing text in these apps</div>
+                </div>
+                <button class="btn btn-secondary" onclick="addHostToCompositionMode()">+ Add App…</button>
+              </div>
+              <div class="settings-app-list" id="composition-mode-process-list"></div>
+            </div>
+            <p class="settings-note">Other apps get text directly as you type. Apps in this list show the composing text underlined until it is finished, which works better in terminals.</p>
+          </section>
         </div>
-        
+
         <!-- Converter Page -->
         <div class="page" id="converter-page">
           <div class="page-header" data-tauri-drag-region>

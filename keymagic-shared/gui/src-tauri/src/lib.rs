@@ -176,6 +176,10 @@ pub fn run() {
             commands::validate_kms_file,
             commands::convert_kms_file,
             commands::get_running_apps,
+            commands::lookup_apps,
+            commands::get_keyboards_folder,
+            commands::open_linux_keyboard_settings,
+            commands::restart_ibus,
             #[cfg(target_os = "macos")]
             imk_installer::check_imk_status,
             #[cfg(target_os = "macos")]

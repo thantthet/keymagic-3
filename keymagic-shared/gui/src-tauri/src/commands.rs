@@ -280,34 +280,79 @@ pub fn quit_app(app_handle: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_keyboards_folder(_state: State<AppState>) -> Result<(), String> {
-    // This would need access to the platform instance to get keyboards_dir
-    // For now, we'll use a placeholder
+pub fn get_keyboards_folder(state: State<AppState>) -> Result<String, String> {
+    Ok(state.get_platform().get_keyboards_dir().to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn open_keyboards_folder(state: State<AppState>) -> Result<(), String> {
+    let dir = state.get_platform().get_keyboards_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
     #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg("C:\\ProgramData\\KeyMagic\\Keyboards")
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Names and icons for the apps in the composition mode list.
+#[tauri::command]
+pub async fn lookup_apps(identifiers: Vec<String>) -> Result<Vec<AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::app_enumerator::lookup_apps(&identifiers))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Open the desktop's keyboard / input source settings (Linux).
+#[tauri::command]
+pub fn open_linux_keyboard_settings() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        std::process::Command::new("xdg-open")
-            .arg("/usr/share/keymagic/keyboards")
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let attempts: [(&str, &[&str]); 3] = [
+            ("gnome-control-center", &["keyboard"]),
+            ("systemsettings", &["kcm_keyboard"]),
+            ("ibus-setup", &[]),
+        ];
+        for (program, args) in attempts {
+            if std::process::Command::new(program).args(args).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("Could not find the keyboard settings for this desktop".to_string())
     }
-    
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
-        std::process::Command::new("open")
-            .arg("/Library/Application Support/KeyMagic/Keyboards")
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        Err("Only available on Linux".to_string())
     }
-    
-    Ok(())
+}
+
+/// Restart the IBus daemon so it reloads KeyMagic (Linux).
+#[tauri::command]
+pub fn restart_ibus() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::process::Command::new("ibus")
+            .arg("restart")
+            .status()
+            .map_err(|e| format!("Failed to run ibus: {}", e))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("ibus restart exited with {}", status))
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Only available on Linux".to_string())
+    }
 }
 
 #[tauri::command]

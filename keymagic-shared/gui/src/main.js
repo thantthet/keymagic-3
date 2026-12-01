@@ -85,23 +85,8 @@ window.switchPage = function(pageName) {
     loadAboutVersion();
   }
   
-  // Load composition/direct mode settings for settings page
   if (pageName === 'settings') {
-    // Load data based on the active tab
-    const activeTab = document.querySelector('.settings-tab.active');
-    if (activeTab) {
-      const activePanel = activeTab.dataset.tab;
-      
-      if (activePanel === 'input-method' && platformInfo) {
-        if (platformInfo.os === 'macos') {
-          loadIMKStatus();
-        } else if (platformInfo.os === 'linux') {
-          loadIBusConfig();
-        }
-      } else if (activePanel === 'advanced' && platformInfo) {
-        loadCompositionModeHosts();
-      }
-    }
+    loadSettingsPage();
   }
 }
 
@@ -583,19 +568,24 @@ function setupEventListeners() {
 // Settings
 async function loadSettings() {
   try {
-    // Load current version
     await loadCurrentVersion();
-    
-    // Load composition/direct mode hosts based on platform
-    await loadCompositionModeHosts();
-    
-    // Load preview window setting on Windows
     if (platformInfo.os === 'windows') {
       await loadPreviewWindowSetting();
     }
   } catch (error) {
     console.error('Failed to load settings:', error);
   }
+}
+
+// Refresh the parts of the Settings page that can change while the app runs.
+function loadSettingsPage() {
+  if (!platformInfo) return;
+  loadKeyboardsFolder();
+  if (platformInfo.features && platformInfo.features.composition_mode) {
+    loadCompositionModeHosts();
+  }
+  if (platformInfo.os === 'macos') loadIMKStatus();
+  if (platformInfo.os === 'linux') loadIBusConfig();
 }
 
 // Preview Window Settings
@@ -647,31 +637,49 @@ async function loadCompositionModeHosts() {
   }
 }
 
-function renderHostList(hosts) {
+const ICON_APP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/></svg>';
+const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+// Names and icons for listed apps, looked up once per identifier.
+const appInfoCache = new Map();
+
+async function lookupAppInfos(identifiers) {
+  const missing = identifiers.filter(id => !appInfoCache.has(id));
+  if (missing.length) {
+    try {
+      const infos = await invoke('lookup_apps', { identifiers: missing });
+      infos.forEach(info => appInfoCache.set(info.identifier, info));
+    } catch (error) {
+      console.error('Failed to look up apps:', error);
+    }
+  }
+  return identifiers.map(id => appInfoCache.get(id) || { identifier: id, display_name: id });
+}
+
+async function renderHostList(hosts) {
   const hostList = document.getElementById('composition-mode-process-list');
   if (!hostList) return;
-  
-  hostList.innerHTML = '';
-  
+
   if (hosts.length === 0) {
-    hostList.innerHTML = `
-      <div class="process-list-empty">
-        <p>No applications configured for composition mode.<br>
-        All applications will use direct input mode.</p>
-      </div>
-    `;
+    hostList.innerHTML = '<div class="settings-app-list-empty">No apps yet. Every app gets text directly as you type.</div>';
     return;
   }
-  
-  hosts.forEach(hostName => {
-    const item = document.createElement('div');
-    item.className = 'process-item';
-    item.innerHTML = `
-      <span class="process-name">${escapeHtml(hostName)}</span>
-      <button class="btn-remove" onclick="removeHostFromCompositionMode(${jsArg(hostName)})">Remove</button>
+
+  const infos = await lookupAppInfos(hosts);
+  hostList.innerHTML = infos.map(info => {
+    const icon = info.icon_base64
+      ? `<span class="settings-app-icon"><img src="data:image/png;base64,${escapeHtml(info.icon_base64)}" alt=""></span>`
+      : `<span class="settings-app-icon generic">${ICON_APP}</span>`;
+    const showId = info.display_name !== info.identifier;
+    return `
+      <div class="settings-app-row">
+        ${icon}
+        <span class="settings-app-name">${escapeHtml(info.display_name)}</span>
+        <span class="settings-app-id">${showId ? escapeHtml(info.identifier) : ''}</span>
+        <button class="settings-app-remove" onclick="removeHostFromCompositionMode(${jsArg(info.identifier)})" title="Remove" aria-label="Remove ${escapeHtml(info.display_name)}">${ICON_X}</button>
+      </div>
     `;
-    hostList.appendChild(item);
-  });
+  }).join('');
 }
 
 async function addHostToCompositionMode() {
@@ -683,7 +691,7 @@ async function removeHostFromCompositionMode(hostName) {
   try {
     await invoke('remove_composition_mode_host', { hostName });
     await loadCompositionModeHosts();
-    showSuccess(`Removed "${hostName}" from composition mode`);
+    showSuccess(`Removed ${appInfoCache.get(hostName)?.display_name || hostName}`);
   } catch (error) {
     console.error('Failed to remove host:', error);
     showError('Failed to remove host from composition mode');
@@ -1244,37 +1252,27 @@ window.toggleCollapsible = function(header) {
 let updateInfo = null;
 
 window.checkForUpdates = async function() {
-  const button = document.querySelector('button[onclick="checkForUpdates()"]');
+  const button = document.getElementById('check-updates-btn');
   const statusElement = document.getElementById('update-status');
-  const statusContainer = document.getElementById('update-status-container');
-  
-  // Show loading state
+
   button.disabled = true;
-  button.textContent = 'Checking...';
-  statusContainer.style.display = 'block';
-  statusElement.textContent = 'Checking for updates...';
-  statusElement.className = 'update-status checking';
-  
+  button.textContent = 'Checking…';
+  statusElement.textContent = 'Checking for updates…';
+
   try {
     updateInfo = await invoke('check_for_update');
-    
-    // Update current version display
     document.getElementById('current-version').textContent = updateInfo.current_version;
-    
+
     if (updateInfo.update_available) {
-      statusElement.textContent = `New version ${updateInfo.latest_version} is available!`;
-      statusElement.className = 'update-status available';
-      
-      // Open update window (manual check - always show)
+      statusElement.textContent = `Version ${updateInfo.latest_version} is available`;
       await showUpdateWindow(updateInfo, true);
     } else {
-      statusElement.textContent = 'You are using the latest version.';
-      statusElement.className = 'update-status up-to-date';
+      const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      statusElement.textContent = `Up to date · checked at ${time}`;
     }
   } catch (error) {
     console.error('Failed to check for updates:', error);
-    statusElement.textContent = 'Failed to check for updates. Please try again later.';
-    statusElement.className = 'update-status error';
+    statusElement.textContent = 'Could not check for updates. Try again later.';
   } finally {
     button.disabled = false;
     button.textContent = 'Check for Updates';
@@ -1433,65 +1431,75 @@ function updateLanguageChangesUI() {
 function renderEnabledLanguages() {
   const enabledList = document.getElementById('enabled-languages-list');
   enabledList.innerHTML = '';
-  
+
   if (enabledLanguageCodes.size === 0) {
-    enabledList.innerHTML = '<div class="enabled-languages-empty">No languages enabled. Search above to add languages.</div>';
+    enabledList.innerHTML = '<span class="settings-row-sub">No languages yet. Add one above.</span>';
     updateLanguageChangesUI();
     return;
   }
-  
-  // Sort enabled languages by name
+
   const enabledLanguages = allLanguages
     .filter(([code]) => enabledLanguageCodes.has(code))
     .sort((a, b) => a[1].localeCompare(b[1]));
-  
+
   enabledLanguages.forEach(([code, name]) => {
-    const tag = document.createElement('div');
-    tag.className = 'enabled-language-tag';
-    
+    const chip = document.createElement('span');
+    chip.className = 'language-chip';
+
     const nameSpan = document.createElement('span');
     nameSpan.textContent = name;
-    
+
     const removeBtn = document.createElement('button');
-    removeBtn.className = 'enabled-language-remove';
-    removeBtn.innerHTML = '×';
+    removeBtn.textContent = '×';
     removeBtn.title = `Remove ${name}`;
+    removeBtn.setAttribute('aria-label', `Remove ${name}`);
     removeBtn.onclick = () => removeLanguage(code);
-    
-    tag.appendChild(nameSpan);
-    tag.appendChild(removeBtn);
-    
-    enabledList.appendChild(tag);
+
+    chip.appendChild(nameSpan);
+    chip.appendChild(removeBtn);
+    enabledList.appendChild(chip);
   });
-  
+
   updateLanguageChangesUI();
+}
+
+function setLanguageSearchOpen(open) {
+  const wrap = document.getElementById('language-search-wrap');
+  const input = document.getElementById('language-search');
+  wrap.hidden = !open;
+  if (open) {
+    input.focus();
+  } else {
+    input.value = '';
+    document.getElementById('language-search-results').classList.add('hidden');
+  }
 }
 
 function setupLanguageSearch() {
   const searchInput = document.getElementById('language-search');
   const searchResults = document.getElementById('language-search-results');
-  
+  const addButton = document.getElementById('add-language-btn');
+
+  addButton.addEventListener('click', () => {
+    setLanguageSearchOpen(document.getElementById('language-search-wrap').hidden);
+  });
+
   searchInput.addEventListener('input', (e) => {
     clearTimeout(languageSearchTimeout);
     const query = e.target.value.trim();
-    
     if (query.length === 0) {
       searchResults.classList.add('hidden');
       return;
     }
-    
-    // Debounce search
     languageSearchTimeout = setTimeout(async () => {
       await performLanguageSearch(query);
     }, 300);
   });
-  
-  searchInput.addEventListener('focus', async (e) => {
-    if (e.target.value.trim().length > 0) {
-      await performLanguageSearch(e.target.value.trim());
-    }
+
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setLanguageSearchOpen(false);
   });
-  
+
   // Close search results when clicking outside
   document.addEventListener('click', (e) => {
     if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
@@ -1559,9 +1567,7 @@ async function addLanguage(code) {
   // Update UI
   renderEnabledLanguages();
   
-  // Hide search results and clear search
-  document.getElementById('language-search-results').classList.add('hidden');
-  document.getElementById('language-search').value = '';
+  setLanguageSearchOpen(false);
   
   // Find language name for notification
   const language = allLanguages.find(([c]) => c === code);
@@ -1668,170 +1674,67 @@ async function loadPlatformInfo() {
 }
 
 function updatePlatformSpecificUI() {
-  // Hide tabs that have no content for the current platform
-  const inputMethodTab = document.querySelector('.settings-tab[data-tab="input-method"]');
-  const advancedTab = document.querySelector('.settings-tab[data-tab="advanced"]');
-  
-  // Check if tabs should be visible based on platform
-  let showInputMethodTab = false;
-  let showAdvancedTab = false;
-  
-  if (platformInfo.os === 'windows') {
-    showInputMethodTab = platformInfo.features.language_profiles;
-    showAdvancedTab = true; // Has composition mode and preview window
-  } else if (platformInfo.os === 'macos') {
-    showInputMethodTab = true; // Has IMK management
-    showAdvancedTab = true; // Has direct mode
-  } else if (platformInfo.os === 'linux') {
-    // Check if IBus is installed
-    showInputMethodTab = true; // Show for IBus configuration
-    showAdvancedTab = false;
-  } else {
-    // Other platforms
-    showInputMethodTab = false;
-    showAdvancedTab = false;
-  }
-  
-  // Hide/show tabs based on platform
-  if (inputMethodTab) {
-    inputMethodTab.style.display = showInputMethodTab ? 'block' : 'none';
-  }
-  if (advancedTab) {
-    advancedTab.style.display = showAdvancedTab ? 'block' : 'none';
-  }
-  
-  // If only General tab is visible, hide the tab bar entirely for cleaner look
-  const settingsTabs = document.querySelector('.settings-tabs');
-  const visibleTabs = document.querySelectorAll('.settings-tab:not([style*="display: none"])');
-  if (settingsTabs && visibleTabs.length <= 1) {
-    settingsTabs.style.display = 'none';
-    // Make sure General panel is visible when tabs are hidden
-    const generalPanel = document.querySelector('.settings-tab-panel[data-panel="general"]');
-    if (generalPanel) {
-      generalPanel.classList.add('active');
-    }
-  }
-  
-  // Hide language profiles section if not supported
-  const languageSection = document.querySelector('.settings-section:has(#language-search)');
-  if (languageSection && !platformInfo.features.language_profiles) {
-    languageSection.style.display = 'none';
-  } else if (languageSection) {
-    // Update language settings description based on platform
-    const langDesc = document.getElementById('language-settings-description');
-    if (langDesc) {
-      if (platformInfo.os === 'windows') {
-        langDesc.textContent = 'Manage which languages KeyMagic appears under in Windows language settings.';
-      } else if (platformInfo.os === 'macos') {
-        langDesc.textContent = 'Manage which languages KeyMagic appears under in macOS language settings.';
-      } else {
-        langDesc.textContent = 'Manage which languages KeyMagic appears under in system language settings.';
-      }
-    }
-  }
-  
-  // Handle composition/direct mode sections based on platform
-  const compositionSection = document.getElementById('composition-mode-section');
-  const directModeSection = document.getElementById('direct-mode-section');
-  
-  if (platformInfo.features.composition_mode) {
-    // Direct mode is the default; the composition mode list holds the exceptions.
-    if (compositionSection) compositionSection.style.display = 'block';
-    if (directModeSection) directModeSection.style.display = 'none';
-  } else {
-    // Platform doesn't support composition mode at all
-    if (compositionSection) compositionSection.style.display = 'none';
-    if (directModeSection) directModeSection.style.display = 'none';
-  }
-  
-  // Hide Windows input settings button if not on Windows
-  const windowsSettingsBtn = document.querySelector('button[onclick="openWindowsInputSettings()"]');
-  if (windowsSettingsBtn && platformInfo.os !== 'windows') {
-    windowsSettingsBtn.style.display = 'none';
-  }
-  
-  // Show preview window section only on Windows
-  const previewWindowSection = document.getElementById('preview-window-section');
-  if (previewWindowSection) {
-    if (platformInfo.os === 'windows') {
-      previewWindowSection.style.display = 'block';
-    } else {
-      previewWindowSection.style.display = 'none';
-    }
-  }
-  
-  // Show/hide IMK management section for macOS
-  const imkSection = document.getElementById('imk-management-section');
-  if (imkSection) {
-    if (platformInfo.os === 'macos') {
-      imkSection.style.display = 'block';
-      // Load IMK status when settings page is shown
-      if (document.getElementById('settings-page').classList.contains('active')) {
-        loadIMKStatus();
-      }
-    } else {
-      imkSection.style.display = 'none';
-    }
-  }
-  
-  // Show/hide IBus settings section for Linux
-  const ibusSection = document.getElementById('ibus-settings-section');
-  if (ibusSection) {
-    if (platformInfo.os === 'linux') {
-      ibusSection.style.display = 'block';
-      // Load IBus config when settings page is shown
-      if (document.getElementById('settings-page').classList.contains('active')) {
-        loadIBusConfig();
-      }
-    } else {
-      ibusSection.style.display = 'none';
-    }
-  }
+  // Elements marked data-os="macos windows" only show on those platforms;
+  // data-feature additionally requires that platform feature.
+  const os = platformInfo.os;
+  const features = platformInfo.features || {};
+  document.querySelectorAll('[data-os]').forEach(el => {
+    const platforms = el.dataset.os.split(/\s+/);
+    const feature = el.dataset.feature;
+    el.hidden = !(platforms.includes(os) && (!feature || features[feature]));
+  });
 }
 
 // IMK Management Functions (macOS)
 async function loadIMKStatus() {
   if (!platformInfo || platformInfo.os !== 'macos') return;
-  
+
   const statusText = document.getElementById('imk-status-text');
+  const pill = document.getElementById('imk-status-pill');
   const reinstallBtn = document.getElementById('reinstall-imk-btn');
+  const reinstallLabel = document.getElementById('reinstall-imk-label');
+  const reinstallSub = document.getElementById('reinstall-imk-sub');
+  const uninstallRow = document.getElementById('uninstall-imk-row');
   const uninstallBtn = document.getElementById('uninstall-imk-btn');
-  
   if (!statusText) return;
-  
+
+  const setPill = (text, kind) => {
+    pill.hidden = false;
+    pill.textContent = text;
+    pill.className = `status-pill ${kind}`;
+  };
+
   try {
     const imkInfo = await invoke('check_imk_status');
-    
-    if (imkInfo.installed) {
-      if (imkInfo.needs_update) {
-        statusText.innerHTML = `<span style="color: var(--warning-color);">Version ${escapeHtml(imkInfo.version || 'unknown')} installed (update available)</span>`;
-        if (reinstallBtn) {
-          reinstallBtn.textContent = 'Update Input Method';
-          reinstallBtn.style.display = 'inline-block';
-        }
-      } else {
-        statusText.innerHTML = `<span style="color: var(--success-color);">Version ${escapeHtml(imkInfo.version || 'unknown')} installed${imkInfo.enabled_in_system ? ' and enabled' : ''}</span>`;
-        if (reinstallBtn) {
-          reinstallBtn.textContent = 'Reinstall Input Method';
-          reinstallBtn.style.display = 'inline-block';
-        }
-      }
-      if (uninstallBtn) {
-        uninstallBtn.style.display = 'inline-block';
-      }
+    const version = imkInfo.version || 'unknown';
+
+    if (!imkInfo.installed) {
+      statusText.textContent = 'Not installed. KeyMagic can\'t type until it is installed.';
+      setPill('Not installed', 'error');
+      reinstallLabel.textContent = 'Install';
+      reinstallSub.textContent = 'Install the KeyMagic input method';
+      reinstallBtn.textContent = 'Install';
+      uninstallRow.hidden = true;
+    } else if (imkInfo.needs_update) {
+      statusText.textContent = `Version ${version} installed · a newer version is included with this app`;
+      setPill('Update available', 'warn');
+      reinstallLabel.textContent = 'Update';
+      reinstallSub.textContent = 'Install the newer input method';
+      reinstallBtn.textContent = 'Update';
+      uninstallRow.hidden = false;
     } else {
-      statusText.innerHTML = '<span style="color: var(--error-color);">Not installed</span>';
-      if (reinstallBtn) {
-        reinstallBtn.textContent = 'Install Input Method';
-        reinstallBtn.style.display = 'inline-block';
-      }
-      if (uninstallBtn) {
-        uninstallBtn.style.display = 'none';
-      }
+      statusText.textContent = `Installed · version ${version}${imkInfo.enabled_in_system ? ' · enabled in Input Sources' : ' · not added to Input Sources yet'}`;
+      setPill(imkInfo.enabled_in_system ? 'Ready' : 'Not enabled', imkInfo.enabled_in_system ? 'ok' : 'warn');
+      reinstallLabel.textContent = 'Repair';
+      reinstallSub.textContent = 'Reinstall the input method if typing stops working';
+      reinstallBtn.textContent = 'Reinstall';
+      uninstallRow.hidden = false;
     }
+    if (uninstallBtn) uninstallBtn.textContent = 'Uninstall…';
   } catch (error) {
     console.error('Failed to check IMK status:', error);
-    statusText.innerHTML = '<span style="color: var(--error-color);">Failed to check status</span>';
+    statusText.textContent = 'Could not check the input method';
+    setPill('Unknown', 'error');
   }
 }
 
@@ -1930,24 +1833,75 @@ window.openInputSourcesSettings = async function() {
 // IBus Configuration Functions (Linux)
 async function loadIBusConfig() {
   if (!platformInfo || platformInfo.os !== 'linux') return;
-  
+
   const symbolElement = document.getElementById('ibus-symbol');
-  if (!symbolElement) return;
-  
+  const statusText = document.getElementById('ibus-status-text');
+  const pill = document.getElementById('ibus-status-pill');
+  if (!statusText) return;
+
   try {
     const ibusConfig = await invoke('get_ibus_config');
-    
+    pill.hidden = false;
     if (ibusConfig.config_exists) {
       symbolElement.textContent = ibusConfig.symbol;
-      symbolElement.style.color = 'var(--text-primary)';
+      statusText.textContent = 'Registered with IBus';
+      pill.textContent = 'Ready';
+      pill.className = 'status-pill ok';
     } else {
-      symbolElement.textContent = 'Not installed';
-      symbolElement.style.color = 'var(--error-color)';
+      symbolElement.textContent = '';
+      statusText.textContent = `Not registered: ${ibusConfig.config_path} is missing. Reinstall KeyMagic.`;
+      pill.textContent = 'Not installed';
+      pill.className = 'status-pill error';
     }
   } catch (error) {
     console.error('Failed to load IBus config:', error);
-    symbolElement.textContent = 'Error loading config';
-    symbolElement.style.color = 'var(--error-color)';
+    statusText.textContent = 'Could not read the IBus configuration';
+  }
+}
+
+window.restartIBus = async function() {
+  const button = document.getElementById('restart-ibus-btn');
+  button.disabled = true;
+  button.textContent = 'Restarting…';
+  try {
+    await invoke('restart_ibus');
+    showSuccess('IBus restarted');
+  } catch (error) {
+    console.error('Failed to restart IBus:', error);
+    showError('Failed to restart IBus: ' + error);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Restart';
+  }
+}
+
+window.openLinuxKeyboardSettings = async function() {
+  try {
+    await invoke('open_linux_keyboard_settings');
+  } catch (error) {
+    showError(String(error));
+  }
+}
+
+async function loadKeyboardsFolder() {
+  const pathElement = document.getElementById('keyboards-folder-path');
+  if (!pathElement) return;
+  try {
+    pathElement.textContent = await invoke('get_keyboards_folder');
+  } catch (error) {
+    console.error('Failed to get keyboards folder:', error);
+  }
+  const button = document.getElementById('open-folder-btn');
+  if (button && platformInfo) {
+    button.textContent = platformInfo.os === 'macos' ? 'Show in Finder' : 'Open Folder';
+  }
+}
+
+window.openKeyboardsFolder = async function() {
+  try {
+    await invoke('open_keyboards_folder');
+  } catch (error) {
+    showError('Failed to open the keyboards folder: ' + error);
   }
 }
 
@@ -1986,40 +1940,6 @@ window.copyCode = async function(button) {
 }
 
 
-// Settings Tab Management
-function initSettingsTabs() {
-  const tabs = document.querySelectorAll('.settings-tab');
-  const panels = document.querySelectorAll('.settings-tab-panel');
-  
-  tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      const targetPanel = tab.dataset.tab;
-      
-      // Update active tab
-      tabs.forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      
-      // Update active panel
-      panels.forEach(panel => {
-        if (panel.dataset.panel === targetPanel) {
-          panel.classList.add('active');
-        } else {
-          panel.classList.remove('active');
-        }
-      });
-      
-      // Load data for the active tab if needed
-      if (targetPanel === 'input-method' && platformInfo) {
-        if (platformInfo.os === 'macos') {
-          loadIMKStatus();
-        } else if (platformInfo.os === 'linux') {
-          loadIBusConfig();
-        }
-      }
-    });
-  });
-}
-
 // Initialize
 async function init() {
   // Initialize DOM elements
@@ -2038,8 +1958,6 @@ async function init() {
   setupTitleBar();
   setupLayoutView();
   
-  // Initialize settings tabs
-  initSettingsTabs();
   
   // Initialize converter
   initializeConverter();
