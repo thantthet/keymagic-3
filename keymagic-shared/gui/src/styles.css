@@ -4183,9 +4183,11 @@ button.about-link {
 }
 
 @media print {
+  /* A zero page margin leaves no room for the browser's own date/URL
+     header and footer, so the sheet pads itself instead. */
   @page {
     size: landscape;
-    margin: 12mm;
+    margin: 0;
   }
 
   html,
@@ -4196,6 +4198,8 @@ button.about-link {
     height: auto;
     overflow: visible;
     display: block;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
   body > *:not(.print-root) {
@@ -4205,6 +4209,7 @@ button.about-link {
   /* Light colours whatever the app theme is */
   .print-root {
     display: block;
+    padding: 12mm;
     color: #111111;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
