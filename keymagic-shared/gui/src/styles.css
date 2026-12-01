@@ -2597,3 +2597,220 @@ a {
 .kb-info-value .kb-link {
   margin-left: -4px;
 }
+
+/* ------------------------------------------------------------------
+   Layout view
+   ------------------------------------------------------------------ */
+#layout-page.active {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: none;
+  min-height: 100%;
+  padding-top: 16px;
+  background: var(--pane);
+}
+
+.platform-macos #layout-page.active {
+  padding-top: 30px;
+}
+
+.layout-back {
+  margin-left: -4px;
+}
+
+.layout-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.layout-header h1 {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+  border: 1px solid var(--separator);
+}
+
+.segmented-item {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  padding: 4px 12px;
+  border-radius: 6px;
+}
+
+.segmented-item.active {
+  background: var(--window);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+
+/* The keyboard scales with the window and scrolls sideways when keys would
+   get narrower than about 36px. */
+.layout-scroll {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.layout-keyboard {
+  min-width: 600px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--sidebar);
+  border: 1px solid var(--separator);
+}
+
+.layout-row {
+  display: flex;
+  gap: 5px;
+}
+
+.layout-key {
+  appearance: none;
+  font: inherit;
+  flex-basis: 0;
+  min-width: 0;
+  height: 52px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--keycap-border);
+  background: var(--hover);
+  color: var(--text-3);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  overflow: hidden;
+}
+
+.layout-key.mapped {
+  background: var(--keycap);
+  color: var(--text);
+}
+
+.layout-key.function {
+  font-size: 10px;
+  color: var(--text-3);
+  background: var(--hover);
+}
+
+.layout-key.pressed {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.layout-key.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.key-label {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--text-3);
+}
+
+.key-output {
+  align-self: center;
+  font-size: 17px;
+  line-height: 1.2;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layout-legend {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.layout-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--keycap-border);
+  background: var(--hover);
+}
+
+.legend-swatch.mapped {
+  background: var(--keycap);
+}
+
+.layout-legend-hint {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.layout-details {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--window);
+  border: 1px solid var(--separator);
+  min-height: 76px;
+}
+
+.layout-details:empty {
+  display: none;
+}
+
+.layout-details-glyph {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+}
+
+.layout-details-text strong {
+  display: block;
+  font-weight: 600;
+}
+
+.layout-details-text span {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.codepoint {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-2);
+}

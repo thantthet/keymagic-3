@@ -63,8 +63,10 @@ document.querySelectorAll('.nav-item').forEach(item => {
 
 window.switchPage = function(pageName) {
   // Update navigation
+  // The layout view belongs to the Keyboards section.
+  const navPage = pageName === 'layout' ? 'keyboards' : pageName;
   document.querySelectorAll('.nav-item').forEach(item => {
-    item.classList.toggle('active', item.dataset.page === pageName);
+    item.classList.toggle('active', item.dataset.page === navPage);
   });
   
   // Update pages
@@ -342,7 +344,7 @@ function renderKeyboardDetail() {
       <div class="kb-info-row">
         <span class="kb-info-label">Layout</span>
         <span class="kb-info-value">
-          <button class="kb-link" onclick="viewKeyboardLayout(${id})">Show layout ${ICON_CHEVRON}</button>
+          <button class="kb-link" onclick="showLayoutView(${id})">Show layout ${ICON_CHEVRON}</button>
         </span>
       </div>
       <div class="kb-info-row">
@@ -2034,6 +2036,7 @@ async function init() {
   // Set up event listeners
   setupEventListeners();
   setupTitleBar();
+  setupLayoutView();
   
   // Initialize settings tabs
   initSettingsTabs();
@@ -2526,3 +2529,159 @@ async function openAppPickerWindow(mode) {
 }
 
 window.addEventListener('DOMContentLoaded', init);
+// ------------------------------------------------------------------
+// Layout view: shows what each key types for one keyboard
+// ------------------------------------------------------------------
+
+// [code, label, normal char, shift char, width in key units]; null chars mark
+// keys that type nothing on their own (Tab, Shift, ...).
+const LAYOUT_ROWS = [
+  [['Backquote', '`', '`', '~'], ['Digit1', '1', '1', '!'], ['Digit2', '2', '2', '@'], ['Digit3', '3', '3', '#'],
+   ['Digit4', '4', '4', '$'], ['Digit5', '5', '5', '%'], ['Digit6', '6', '6', '^'], ['Digit7', '7', '7', '&'],
+   ['Digit8', '8', '8', '*'], ['Digit9', '9', '9', '('], ['Digit0', '0', '0', ')'], ['Minus', '-', '-', '_'],
+   ['Equal', '=', '=', '+'], ['Backspace', 'Backspace', null, null, 2]],
+  [['Tab', 'Tab', null, null, 1.5], ...'QWERTYUIOP'.split('').map(c => [`Key${c}`, c, c.toLowerCase(), c]),
+   ['BracketLeft', '[', '[', '{'], ['BracketRight', ']', ']', '}'], ['Backslash', '\\', '\\', '|', 1.5]],
+  [['CapsLock', 'Caps', null, null, 1.75], ...'ASDFGHJKL'.split('').map(c => [`Key${c}`, c, c.toLowerCase(), c]),
+   ['Semicolon', ';', ';', ':'], ['Quote', "'", "'", '"'], ['Enter', 'Enter', null, null, 2.25]],
+  [['ShiftLeft', 'Shift', null, null, 2.25], ...'ZXCVBNM'.split('').map(c => [`Key${c}`, c, c.toLowerCase(), c]),
+   ['Comma', ',', ',', '<'], ['Period', '.', '.', '>'], ['Slash', '/', '/', '?'], ['ShiftRight', 'Shift', null, null, 2.75]],
+];
+
+function bottomRow() {
+  const os = platformInfo ? platformInfo.os : 'windows';
+  const [ctrl, meta, alt] = os === 'macos' ? ['⌃ control', '⌘ command', '⌥ option']
+    : os === 'linux' ? ['Ctrl', 'Super', 'Alt'] : ['Ctrl', 'Win', 'Alt'];
+  const left = os === 'macos' ? [ctrl, alt, meta] : [ctrl, meta, alt];
+  const right = os === 'macos' ? [meta, alt] : [os === 'windows' ? 'AltGr' : 'Alt', ctrl];
+  return [
+    ...left.map((l, i) => [`ModL${i}`, l, null, null, 1.25]),
+    ['Space', 'Space', ' ', ' ', 15 - 1.25 * (left.length + right.length)],
+    ...right.map((l, i) => [`ModR${i}`, l, null, null, 1.25]),
+  ];
+}
+
+let layoutState = { keyboardId: null, data: null, layer: 'normal', selected: null };
+
+function keyOutput(code, layer) {
+  const mapping = layoutState.data && layoutState.data.keys[code];
+  if (!mapping) return null;
+  return layer === 'shift' ? mapping.shifted : mapping.unshifted;
+}
+
+function renderLayoutKeyboard() {
+  const container = document.getElementById('layout-keyboard');
+  if (!container) return;
+  const layer = layoutState.layer;
+
+  container.innerHTML = [...LAYOUT_ROWS, bottomRow()].map(row => `
+    <div class="layout-row">
+      ${row.map(([code, label, normal, shifted, units = 1]) => {
+        const style = `flex-grow:${units}`;
+        if (normal === null) {
+          return `<div class="layout-key function" style="${style}" data-code="${code}"><span class="key-label">${escapeHtml(label)}</span></div>`;
+        }
+        const out = keyOutput(code, layer);
+        const plain = layer === 'shift' ? shifted : normal;
+        const mapped = out !== null && out !== undefined && out !== plain;
+        const shown = out === null || out === undefined ? '' : out;
+        const selected = layoutState.selected === code ? ' selected' : '';
+        return `<button class="layout-key${mapped ? ' mapped' : ''}${selected}" style="${style}" data-code="${code}" title="${escapeHtml(label)}">
+          <span class="key-label">${code === 'Space' ? '' : escapeHtml(label)}</span>
+          <span class="key-output">${escapeHtml(shown.trim() === '' && code !== 'Space' ? '' : shown)}</span>
+        </button>`;
+      }).join('')}
+    </div>
+  `).join('');
+
+  container.querySelectorAll('button.layout-key').forEach(key => {
+    key.addEventListener('click', () => {
+      layoutState.selected = key.dataset.code;
+      renderLayoutKeyboard();
+      renderLayoutDetails();
+    });
+  });
+}
+
+function codepoints(text) {
+  return Array.from(text).map(ch => 'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
+}
+
+function renderLayoutDetails() {
+  const pane = document.getElementById('layout-details');
+  if (!pane) return;
+  const code = layoutState.selected;
+  const def = [...LAYOUT_ROWS, bottomRow()].flat().find(k => k[0] === code);
+  if (!def) {
+    pane.innerHTML = '';
+    return;
+  }
+  const label = code === 'Space' ? 'Space' : def[1];
+  const normal = keyOutput(code, 'normal') || '';
+  const shifted = keyOutput(code, 'shift') || '';
+  const current = layoutState.layer === 'shift' ? shifted : normal;
+  const describe = (text) => text ? `${escapeHtml(text)} <span class="codepoint">${codepoints(text)}</span>` : '<span class="kb-muted">nothing</span>';
+
+  pane.innerHTML = `
+    <div class="layout-details-glyph">${escapeHtml(current.trim() ? current : '·')}</div>
+    <div class="layout-details-text">
+      <strong>${escapeHtml(label)} → ${describe(normal)}</strong>
+      <span>Shift+${escapeHtml(label)} → ${describe(shifted)}</span>
+    </div>
+  `;
+}
+
+function setLayoutLayer(layer) {
+  layoutState.layer = layer;
+  document.querySelectorAll('#layout-page .segmented-item').forEach(b => {
+    b.classList.toggle('active', b.dataset.layer === layer);
+  });
+  renderLayoutKeyboard();
+  renderLayoutDetails();
+}
+
+window.showLayoutView = async function(keyboardId) {
+  const keyboard = keyboards.find(k => k.id === keyboardId);
+  if (!keyboard) return;
+  try {
+    const data = await invoke('get_keyboard_layout', { keyboardId });
+    layoutState = { keyboardId, data, layer: 'normal', selected: null };
+    document.getElementById('layout-title').textContent = keyboard.name;
+    setLayoutLayer('normal');
+    switchPage('layout');
+  } catch (error) {
+    console.error('Failed to load keyboard layout:', error);
+    showError('Failed to load keyboard layout');
+  }
+};
+
+function setupLayoutView() {
+  document.getElementById('layout-back')?.addEventListener('click', () => switchPage('keyboards'));
+  document.getElementById('layout-popout')?.addEventListener('click', () => {
+    if (layoutState.keyboardId) viewKeyboardLayout(layoutState.keyboardId);
+  });
+  document.querySelectorAll('#layout-page .segmented-item').forEach(b => {
+    b.addEventListener('click', () => setLayoutLayer(b.dataset.layer));
+  });
+
+  // While the view is open, holding Shift shows the Shift layer and the
+  // physical key being pressed is outlined.
+  const isOpen = () => document.getElementById('layout-page')?.classList.contains('active');
+  let layerBeforeShift = null;
+  document.addEventListener('keydown', (e) => {
+    if (!isOpen()) return;
+    if (e.key === 'Shift' && layerBeforeShift === null) {
+      layerBeforeShift = layoutState.layer;
+      setLayoutLayer('shift');
+    }
+    document.querySelector(`#layout-keyboard [data-code="${CSS.escape(e.code)}"]`)?.classList.add('pressed');
+  });
+  document.addEventListener('keyup', (e) => {
+    if (!isOpen()) return;
+    if (e.key === 'Shift' && layerBeforeShift !== null) {
+      setLayoutLayer(layerBeforeShift);
+      layerBeforeShift = null;
+    }
+    document.querySelector(`#layout-keyboard [data-code="${CSS.escape(e.code)}"]`)?.classList.remove('pressed');
+  });
+}

@@ -85,6 +85,36 @@
           <section class="kb-detail" id="keyboard-detail" aria-live="polite"></section>
         </div>
 
+        <!-- Layout view: one keyboard's layout, full width -->
+        <div class="page" id="layout-page">
+          <div class="layout-top" data-tauri-drag-region>
+            <button class="kb-link layout-back" id="layout-back">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+              Keyboards
+            </button>
+          </div>
+          <div class="layout-header">
+            <h1 id="layout-title"></h1>
+            <div class="segmented" role="group" aria-label="Layer">
+              <button class="segmented-item active" data-layer="normal">Normal</button>
+              <button class="segmented-item" data-layer="shift">Shift</button>
+            </div>
+            <button class="btn btn-secondary" id="layout-popout">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+              Pop out
+            </button>
+          </div>
+          <div class="layout-scroll">
+            <div class="layout-keyboard" id="layout-keyboard"></div>
+          </div>
+          <div class="layout-legend">
+            <span><i class="legend-swatch mapped"></i>Changed by this keyboard</span>
+            <span><i class="legend-swatch"></i>Types as usual</span>
+            <span class="layout-legend-hint">Hold Shift to see the Shift layer. Click a key for details.</span>
+          </div>
+          <div class="layout-details" id="layout-details" aria-live="polite"></div>
+        </div>
+
         <!-- Settings Page -->
         <div class="page" id="settings-page">
           <div class="page-header" data-tauri-drag-region>
