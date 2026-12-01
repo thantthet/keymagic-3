@@ -1,3 +1,5 @@
+import { escapeHtml } from './js/html.js';
+
 const { invoke } = window.__TAURI__.core;
 const { getCurrentWebviewWindow } = window.__TAURI__.webviewWindow;
 const { emit } = window.__TAURI__.event;
@@ -121,18 +123,18 @@ function displayApps(apps) {
     // Create icon element
     let iconElement;
     if (app.icon_base64) {
-      iconElement = `<img src="data:image/png;base64,${app.icon_base64}" class="app-icon" alt="${app.display_name}">`;
+      iconElement = `<img src="data:image/png;base64,${escapeHtml(app.icon_base64)}" class="app-icon" alt="${escapeHtml(app.display_name)}">`;
     } else {
       // Create placeholder icon with first letter
       const firstLetter = app.display_name.charAt(0).toUpperCase();
-      iconElement = `<div class="app-icon placeholder">${firstLetter}</div>`;
+      iconElement = `<div class="app-icon placeholder">${escapeHtml(firstLetter)}</div>`;
     }
     
     item.innerHTML = `
       ${iconElement}
       <div class="app-info">
-        <div class="app-name">${app.display_name}</div>
-        <div class="app-id">${app.identifier}</div>
+        <div class="app-name">${escapeHtml(app.display_name)}</div>
+        <div class="app-id">${escapeHtml(app.identifier)}</div>
       </div>
     `;
     

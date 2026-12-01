@@ -561,6 +561,8 @@
   </div>
   
   <script type="module">
+    import { escapeHtml } from './js/html.js';
+
     const { invoke } = window.__TAURI__.core;
     const { WebviewWindow } = window.__TAURI__.webviewWindow;
     const { getCurrentWindow } = window.__TAURI__.window;
@@ -615,7 +617,15 @@
       nameElement.textContent = `${layoutData.keyboard_name} - Keyboard Layout`;
       document.getElementById('titlebar-name').textContent = layoutData.keyboard_name;
 
-      const { keys } = layoutData;
+      // Key outputs come from the keyboard file: escape them before they go into HTML.
+      const keys = {};
+      for (const [code, key] of Object.entries(layoutData.keys || {})) {
+        keys[code] = {
+          ...key,
+          shifted: key?.shifted ? escapeHtml(key.shifted) : key?.shifted,
+          unshifted: key?.unshifted ? escapeHtml(key.unshifted) : key?.unshifted,
+        };
+      }
 
       // Platform-specific modifier labels
       const altLabel = platformOs === 'macos' ? 'OPT' : 'ALT';

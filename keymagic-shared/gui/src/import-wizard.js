@@ -1,3 +1,5 @@
+import { escapeHtml } from './js/html.js';
+
 const { invoke } = window.__TAURI__.core;
 const { getCurrentWebviewWindow } = window.__TAURI__.webviewWindow;
 
@@ -115,10 +117,10 @@ function createComparisonItem(comparison, index) {
       ${iconHtml}
     </div>
     <div class="comparison-info">
-      <div class="comparison-name">${comparison.name}</div>
+      <div class="comparison-name">${escapeHtml(comparison.name)}</div>
       <div class="comparison-status">
         ${statusBadge}
-        <span>${statusText}</span>
+        <span>${escapeHtml(statusText)}</span>
       </div>
     </div>
   `;
@@ -246,12 +248,12 @@ function createIconElement(iconData) {
     base64 = btoa(String.fromCharCode(...new Uint8Array(iconData)));
   }
   
-  return `<img src="data:image/bmp;base64,${base64}" alt="Keyboard icon" style="width: 100%; height: 100%; object-fit: contain;">`;
+  return `<img src="data:image/bmp;base64,${escapeHtml(base64)}" alt="Keyboard icon" style="width: 100%; height: 100%; object-fit: contain;">`;
 }
 
 function createColoredIcon(color, name) {
   const initial = name.charAt(0).toUpperCase();
-  return `<div style="width: 100%; height: 100%; background-color: ${color}; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: white; font-weight: bold; font-size: 20px;">${initial}</div>`;
+  return `<div style="width: 100%; height: 100%; background-color: ${escapeHtml(color)}; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: white; font-weight: bold; font-size: 20px;">${escapeHtml(initial)}</div>`;
 }
 
 function createDefaultIcon() {

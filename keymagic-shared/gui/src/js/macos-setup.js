@@ -1,4 +1,6 @@
 // macOS IMK setup handler
+import { escapeHtml } from './html.js';
+
 const { invoke } = window.__TAURI__.core;
 
 let setupDialog = null;
@@ -238,7 +240,7 @@ async function installIMK() {
             </svg>
             <div>
                 <strong>Installation Failed</strong><br>
-                ${error}
+                ${escapeHtml(error)}
             </div>
         `;
         

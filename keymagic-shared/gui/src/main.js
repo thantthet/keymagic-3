@@ -1,6 +1,7 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
+import { escapeHtml, jsArg } from './js/html.js';
 
 // State management
 let keyboards = [];
@@ -155,10 +156,10 @@ function createKeyboardCard(keyboard) {
       </div>
       <div class="keyboard-info">
         <div class="keyboard-name">
-          ${keyboard.name}
+          ${escapeHtml(keyboard.name)}
           ${isRecentlyAdded ? '<span class="keyboard-badge-new">Just Added</span>' : ''}
         </div>
-        <div class="keyboard-description">${keyboard.description || 'No description'}</div>
+        <div class="keyboard-description">${escapeHtml(keyboard.description || 'No description')}</div>
       </div>
     </div>
     <div class="keyboard-meta">
@@ -191,17 +192,17 @@ function createKeyboardCard(keyboard) {
           displayClass += ' add-hotkey';
         }
         
-        return `<span class="${displayClass}" onclick="configureHotkey('${keyboard.id}')" title="${displayTitle}">${displayHotkey}</span>`;
+        return `<span class="${displayClass}" onclick="configureHotkey(${jsArg(keyboard.id)})" title="${displayTitle}">${escapeHtml(displayHotkey)}</span>`;
       })()}
     </div>
     <div class="keyboard-actions">
       ${!isEnabled ?
-        `<button class="btn btn-primary" onclick="toggleKeyboardEnabled('${keyboard.id}', true)">Enable</button>` :
+        `<button class="btn btn-primary" onclick="toggleKeyboardEnabled(${jsArg(keyboard.id)}, true)">Enable</button>` :
         !isActive ?
-          `<button class="btn btn-primary" onclick="activateKeyboard('${keyboard.id}')">Activate</button>` :
+          `<button class="btn btn-primary" onclick="activateKeyboard(${jsArg(keyboard.id)})">Activate</button>` :
           `<button class="btn btn-disabled" disabled>Active</button>`
       }
-      <button class="btn-icon" onclick="viewKeyboardLayout('${keyboard.id}')" title="View Layout" aria-label="View Layout">
+      <button class="btn-icon" onclick="viewKeyboardLayout(${jsArg(keyboard.id)})" title="View Layout" aria-label="View Layout">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
           <path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/>
@@ -210,7 +211,7 @@ function createKeyboardCard(keyboard) {
         </svg>
       </button>
       ${isEnabled && !isActive ?
-        `<button class="btn-icon" onclick="toggleKeyboardEnabled('${keyboard.id}', false)" title="Disable" aria-label="Disable">
+        `<button class="btn-icon" onclick="toggleKeyboardEnabled(${jsArg(keyboard.id)}, false)" title="Disable" aria-label="Disable">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 2v10"/>
             <path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
@@ -218,7 +219,7 @@ function createKeyboardCard(keyboard) {
         </button>` :
         ''
       }
-      <button class="btn-icon btn-icon--danger" onclick="removeKeyboard('${keyboard.id}')" title="Remove" aria-label="Remove">
+      <button class="btn-icon btn-icon--danger" onclick="removeKeyboard(${jsArg(keyboard.id)})" title="Remove" aria-label="Remove">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 6h18"/>
           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
@@ -249,7 +250,7 @@ function createIconElement(iconData) {
     // Convert raw bytes to base64
     base64 = btoa(String.fromCharCode(...new Uint8Array(iconData)));
   }
-  return `<img src="data:image/bmp;base64,${base64}" alt="Keyboard icon" style="width: 100%; height: 100%; object-fit: contain;">`;
+  return `<img src="data:image/bmp;base64,${escapeHtml(base64)}" alt="Keyboard icon" style="width: 100%; height: 100%; object-fit: contain;">`;
 }
 
 function createDefaultIcon() {
@@ -268,7 +269,7 @@ function createColoredIcon(color, name) {
     <div style="
       width: 100%;
       height: 100%;
-      background-color: ${color};
+      background-color: ${escapeHtml(color)};
       border-radius: 8px;
       display: flex;
       align-items: center;
@@ -278,7 +279,7 @@ function createColoredIcon(color, name) {
       font-weight: bold;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     ">
-      ${firstChar}
+      ${escapeHtml(firstChar)}
     </div>
   `;
 }
@@ -575,8 +576,8 @@ function renderHostList(hosts) {
     const item = document.createElement('div');
     item.className = 'process-item';
     item.innerHTML = `
-      <span class="process-name">${hostName}</span>
-      <button class="btn-remove" onclick="removeHostFromCompositionMode('${hostName.replace(/'/g, "\\'")}')">Remove</button>
+      <span class="process-name">${escapeHtml(hostName)}</span>
+      <button class="btn-remove" onclick="removeHostFromCompositionMode(${jsArg(hostName)})">Remove</button>
     `;
     hostList.appendChild(item);
   });
@@ -686,8 +687,8 @@ function renderDirectModeHostList(hosts) {
     const item = document.createElement('div');
     item.className = 'process-item';
     item.innerHTML = `
-      <span class="process-name">${hostName}</span>
-      <button class="btn btn-link" onclick="removeHostFromDirectMode('${hostName.replace(/'/g, "\\'")}')">Remove</button>
+      <span class="process-name">${escapeHtml(hostName)}</span>
+      <button class="btn btn-link" onclick="removeHostFromDirectMode(${jsArg(hostName)})">Remove</button>
     `;
     hostList.appendChild(item);
   });
@@ -777,7 +778,7 @@ async function showConfirmDialog(title, message) {
   return new Promise(resolve => {
     showModal(
       title,
-      `<p>${message}</p>`,
+      `<p>${escapeHtml(message)}</p>`,
       `
         <button class="btn btn-secondary" onclick="hideModal(); window.confirmResolve(false);">Cancel</button>
         <button class="btn btn-primary" onclick="hideModal(); window.confirmResolve(true);">Confirm</button>
@@ -810,7 +811,7 @@ function showToast(message, type = 'info', duration = 3000) {
   
   toast.innerHTML = `
     <span class="toast-icon">${icon}</span>
-    <span class="toast-message">${message}</span>
+    <span class="toast-message">${escapeHtml(message)}</span>
     <button class="toast-close" onclick="this.parentElement.remove()">×</button>
   `;
   
@@ -886,12 +887,12 @@ window.configureHotkey = function(keyboardId) {
   showModal(
     'Configure Hotkey',
     `
-      <p>Configuring hotkey for: <strong>${keyboard.name}</strong></p>
+      <p>Configuring hotkey for: <strong>${escapeHtml(keyboard.name)}</strong></p>
       ${statusText}
       <div class="hotkey-input-container">
         <input type="text" id="hotkey-input" class="hotkey-input" 
                placeholder="Press key combination or leave empty..." 
-               value="${initialValue}"
+               value="${escapeHtml(initialValue)}"
                readonly>
         <button class="btn btn-secondary" onclick="clearHotkey()">Clear</button>
         ${keyboard.default_hotkey ? 
@@ -902,7 +903,7 @@ window.configureHotkey = function(keyboardId) {
       <div id="hotkey-validation-error" class="validation-error" style="display: none; margin-top: 10px;"></div>
       <p class="hotkey-hint">Press the desired key combination (e.g., Ctrl+Shift+M) or click Clear to remove hotkey</p>
       ${keyboard.default_hotkey ? 
-        `<p class="hotkey-default">Default hotkey: ${keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey)}</p>` : 
+        `<p class="hotkey-default">Default hotkey: ${escapeHtml(keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey))}</p>` : 
         '<p class="hotkey-default">No default hotkey available</p>'}
     `,
     `
@@ -1709,13 +1710,13 @@ async function loadIMKStatus() {
     
     if (imkInfo.installed) {
       if (imkInfo.needs_update) {
-        statusText.innerHTML = `<span style="color: var(--warning-color);">Version ${imkInfo.version || 'unknown'} installed (update available)</span>`;
+        statusText.innerHTML = `<span style="color: var(--warning-color);">Version ${escapeHtml(imkInfo.version || 'unknown')} installed (update available)</span>`;
         if (reinstallBtn) {
           reinstallBtn.textContent = 'Update Input Method';
           reinstallBtn.style.display = 'inline-block';
         }
       } else {
-        statusText.innerHTML = `<span style="color: var(--success-color);">Version ${imkInfo.version || 'unknown'} installed${imkInfo.enabled_in_system ? ' and enabled' : ''}</span>`;
+        statusText.innerHTML = `<span style="color: var(--success-color);">Version ${escapeHtml(imkInfo.version || 'unknown')} installed${imkInfo.enabled_in_system ? ' and enabled' : ''}</span>`;
         if (reinstallBtn) {
           reinstallBtn.textContent = 'Reinstall Input Method';
           reinstallBtn.style.display = 'inline-block';
@@ -2171,7 +2172,7 @@ function initializeConverter() {
         <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" class="file-icon">
           <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 0v12h8V8h-3a1 1 0 01-1-1V4H6zm5 0v2h2.586L11 3.414V4z" clip-rule="evenodd"/>
         </svg>
-        <span class="file-name">${fileName}</span>
+        <span class="file-name">${escapeHtml(fileName)}</span>
         <button class="clear-file-btn" onclick="window.clearSelectedFile()">
           <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
@@ -2192,7 +2193,7 @@ function initializeConverter() {
           <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
           </svg>
-          ${validationMsg.replace(/\n/g, '<br>')}
+          ${escapeHtml(validationMsg).replace(/\n/g, '<br>')}
         </div>
       `;
       validationResult.style.display = 'block';
@@ -2236,7 +2237,7 @@ function initializeConverter() {
         <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
         </svg>
-        ${error}
+        ${escapeHtml(error)}
       </div>
     `;
     validationResult.style.display = 'block';
@@ -2332,7 +2333,7 @@ async function convertKmsFile(shouldImport) {
             </svg>
             <div>
               <strong>Conversion successful but import failed:</strong><br>
-              ${importError}
+              ${escapeHtml(importError)}
             </div>
           </div>
         `;
@@ -2345,7 +2346,7 @@ async function convertKmsFile(shouldImport) {
           </svg>
           <div>
             <strong>Conversion successful!</strong><br>
-            File saved as: ${outputFileName}
+            File saved as: ${escapeHtml(outputFileName)}
           </div>
         </div>
       `;
@@ -2361,7 +2362,7 @@ async function convertKmsFile(shouldImport) {
         </svg>
         <div>
           <strong>Conversion failed:</strong><br>
-          ${error}
+          ${escapeHtml(error)}
         </div>
       </div>
     `;
