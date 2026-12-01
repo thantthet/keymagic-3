@@ -2873,7 +2873,7 @@ async function setupGuideContent() {
       steps: guideStep(1, 'Add KeyMagic to your input sources',
           'Open System Settings › Keyboard, and under Text Input click <em>Edit…</em>. Click <strong>+</strong>, search for “KeyMagic”, select it and click <em>Add</em>.')
         + guideStep(2, 'Switch to KeyMagic',
-          `Choose KeyMagic from the input menu in the menu bar, or press ${kbd('⌃', 'Space')} (or the ${kbd('🌐')} key) to move between input sources.`)
+          `Click the input menu in the menu bar and choose <em>KeyMagic3</em>, or press ${kbd('⌃', 'Space')} (or the ${kbd('🌐')} key) to move between input sources.`)
         + chooseKeyboard,
       action: '<button class="btn btn-primary" onclick="hideModal(); openInputSourcesSettings();">Open Keyboard Settings</button>',
     };
@@ -2885,7 +2885,7 @@ async function setupGuideContent() {
       steps: guideStep(1, 'Add KeyMagic as an input source',
           'In Settings › Keyboard › Input Sources, click <strong>+</strong>, open <em>Other</em> (or ⋮), search for “KeyMagic” and add <em>KeyMagic 3</em>. If it isn\'t listed, restart IBus from Settings here, or log out and back in.')
         + guideStep(2, 'Switch to KeyMagic',
-          `Press ${kbd('Super', 'Space')} or choose KeyMagic from the input menu in the top bar.`)
+          `Press ${kbd('Super', 'Space')}, or click the input indicator in the top bar and choose <em>Other (KeyMagic 3)</em>.`)
         + chooseKeyboard,
       action: '<button class="btn btn-primary" onclick="hideModal(); openLinuxKeyboardSettings();">Open Keyboard Settings</button>',
     };
@@ -2908,7 +2908,6 @@ async function setupGuideContent() {
       + guideStep(2, 'Switch to KeyMagic',
         `Press ${kbd('Win', 'Space')}, or click the language indicator on the taskbar, and choose <em>KeyMagic 3</em>. The KeyMagic icon then appears in the system tray.`)
       + chooseKeyboard,
-    image: '<img class="guide-image" src="assets/keymagic-in-system-tray.png" alt="KeyMagic in the Windows system tray">',
     action: '<button class="btn btn-secondary" onclick="hideModal(); openWindowsInputSettings();">Open Windows Input Settings</button>',
   };
 }
@@ -2918,7 +2917,7 @@ window.showSetupGuide = async function() {
   modal.classList.add('modal-guide');
   showModal(
     'Type with KeyMagic',
-    `${guide.status}<ol class="guide-steps">${guide.steps}</ol>${guide.image || ''}`,
+    `${guide.status}${guideIllustration(platformInfo ? platformInfo.os : 'windows')}<ol class="guide-steps">${guide.steps}</ol>`,
     `${guide.action}<button class="btn btn-secondary" onclick="hideModal()">Done</button>`
   );
 };
@@ -2946,3 +2945,82 @@ window.dismissSetupBanner = function() {
   localStorage.setItem(SETUP_DISMISSED_KEY, 'true');
   document.getElementById('setup-banner').hidden = true;
 };
+
+// Drawn illustrations for the setup guide: grey placeholders stand in for the
+// rest of the system UI, and only the parts to look for are drawn and
+// highlighted. They follow the light/dark theme and don't go stale like
+// screenshots.
+function guideIllustration(os) {
+  const ph = (w, cls = '') => `<span class="ill-ph ${cls}" style="width:${w}px"></span>`;
+  const logo = '<img class="ill-logo" src="assets/keymagic-logo.png" alt="">';
+  const icon = (paths, cls = '') => `<svg class="ill-sys ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+  const wifi = icon('<path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/>');
+  const volume = icon('<path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>');
+  const battery = icon('<rect x="2" y="7" width="17" height="10" rx="2"/><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"/><path d="M22 11v2"/>');
+  const search = icon('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>');
+  const bluetooth = icon('<path d="m7 7 10 10-5 5V2l5 5L7 17"/>');
+  const power = icon('<path d="M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0"/>');
+  const grid = '<span class="ill-start" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+
+  if (os === 'macos') {
+    return `
+      <figure class="ill ill-macos" aria-label="The input menu in the macOS menu bar, with KeyMagic3 in it">
+        <div class="ill-menubar">
+          <span class="ill-appname">Finder</span>
+          <span class="ill-menu-word">File</span><span class="ill-menu-word">Edit</span><span class="ill-menu-word">View</span>
+          <span class="ill-spacer"></span>
+          ${bluetooth}${wifi}
+          <span class="ill-input-icon ill-focus">A</span>
+          ${battery}${search}
+          <span class="ill-clock">Tue 9:41 AM</span>
+        </div>
+        <div class="ill-menu ill-menu-macos">
+          <div class="ill-menu-item"><span class="ill-check">✓</span><span class="ill-input-icon small">A</span><span>ABC</span></div>
+          <div class="ill-menu-item ill-focus">${logo}<span>KeyMagic3</span></div>
+          <div class="ill-menu-sep"></div>
+          <div class="ill-menu-item ill-muted">${ph(14, 'icon')}<span>Show Emoji &amp; Symbols</span></div>
+          <div class="ill-menu-item ill-muted">${ph(14, 'icon')}<span>Show Keyboard Viewer</span></div>
+        </div>
+      </figure>`;
+  }
+
+  if (os === 'linux') {
+    return `
+      <figure class="ill ill-linux" aria-label="The input menu in the GNOME top bar, with Other (KeyMagic 3) in it">
+        <div class="ill-topbar">
+          <span class="ill-activities">Activities</span>
+          <span class="ill-spacer"></span>
+          <span class="ill-clock">Dec 2  09:41</span>
+          <span class="ill-spacer"></span>
+          <span class="ill-input-text ill-pill ill-focus">en</span>
+          ${wifi}${volume}${battery}
+        </div>
+        <div class="ill-menu ill-menu-linux">
+          <div class="ill-menu-item"><span class="ill-check">•</span><span>English (US)</span><span class="ill-trail">en</span></div>
+          <div class="ill-menu-item ill-focus"><span class="ill-check"></span><span>Other (KeyMagic 3)</span><span class="ill-trail">${ph(14, 'icon')}</span></div>
+          <div class="ill-menu-sep"></div>
+          <div class="ill-menu-item ill-muted"><span class="ill-check"></span><span>Show Keyboard Layout</span></div>
+        </div>
+      </figure>`;
+  }
+
+  return `
+    <figure class="ill ill-windows" aria-label="The Windows input flyout above the taskbar, with KeyMagic 3 in it">
+      <div class="ill-flyout">
+        <div class="ill-flyout-title">Keyboard layout <span class="keycap">Win</span> <span class="keycap">Space</span></div>
+        <div class="ill-menu-item"><span class="ill-lang">ENG</span><span class="ill-two"><span>English (United States)</span><span class="ill-sub">US</span></span></div>
+        <div class="ill-menu-item ill-focus"><span class="ill-lang">ENG</span><span class="ill-two"><span>English (United States)</span><span class="ill-sub">KeyMagic 3</span></span></div>
+      </div>
+      <div class="ill-taskbar">
+        <span class="ill-spacer"></span>
+        ${grid}
+        <span class="ill-searchbox">${search}<span>Search</span></span>
+        ${ph(18, 'icon')}${ph(18, 'icon')}${ph(18, 'icon')}
+        <span class="ill-spacer"></span>
+        ${logo.replace('ill-logo', 'ill-logo ill-tray')}
+        <span class="ill-input-text ill-focus">ENG</span>
+        ${wifi}${volume}${battery}
+        <span class="ill-clock ill-clock-two"><span>9:41 AM</span><span>12/2/2026</span></span>
+      </div>
+    </figure>`;
+}
