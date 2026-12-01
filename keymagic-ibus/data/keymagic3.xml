@@ -11,7 +11,7 @@
     <exec>/usr/lib/ibus-keymagic3/ibus-engine-keymagic3 --ibus</exec>
     <version>0.0.1</version>
     <author>Thant Thet Khin Zaw</author>
-    <license>GPL-3.0</license>
+    <license>GPL-2.0</license>
     <homepage>https://github.com/thantthet/keymagic-3</homepage>
     <textdomain>keymagic3</textdomain>
     
@@ -19,7 +19,7 @@
         <engine>
             <name>keymagic3</name>
             <language></language>
-            <license>GPL-3.0</license>
+            <license>GPL-2.0</license>
             <author>Thant Thet Khin Zaw</author>
             <icon>keymagic3</icon>
             <layout>us</layout>
