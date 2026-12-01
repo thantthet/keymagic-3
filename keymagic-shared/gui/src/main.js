@@ -88,6 +88,12 @@ window.switchPage = function(pageName) {
   if (pageName === 'settings') {
     loadSettingsPage();
   }
+
+  // The install button's label depends on the keyboards installed since the
+  // last compile.
+  if (pageName === 'converter' && createState.preview) {
+    renderCreateResults();
+  }
 }
 
 // Keyboard Management
@@ -2381,10 +2387,22 @@ function renderCreateTryout(preview) {
     setupTryoutField(field, {
       get key() { return createState.tryoutSource.key; },
       get name() { return createState.tryoutSource.name; },
+      idleHint: 'Types with this script as last compiled. Nothing is installed.',
       hintId: 'create-tryout-hint',
       start: () => createState.tryoutSource.start(),
     });
   }
+}
+
+// Scripts write hotkeys like "CTRL + SHIFT + Z"; show them as Ctrl+Shift+Z.
+function scriptHotkeyDisplay(hotkey) {
+  return formatHotkeyForDisplay(
+    hotkey.split('+')
+      .map(part => part.trim())
+      .filter(Boolean)
+      .map(part => part.length > 1 ? part[0].toUpperCase() + part.slice(1).toLowerCase() : part.toUpperCase())
+      .join('+')
+  );
 }
 
 function renderCreateInfo(preview) {
@@ -2413,7 +2431,10 @@ function renderCreateInfo(preview) {
       </div>
     </div>
     ${field('Font', preview.font)}
-    ${field('Hotkey', preview.hotkey ? formatHotkeyForDisplay(preview.hotkey) : '', true)}
+    <div class="create-field">
+      <span class="create-field-label">Hotkey</span>
+      <span class="create-field-value">${preview.hotkey ? keycapsHtml(scriptHotkeyDisplay(preview.hotkey)) : '<span class="kb-muted">Not set</span>'}</span>
+    </div>
     <div class="create-divider"></div>
     <div class="create-options-title">Options</div>
     ${options ? [
@@ -2806,7 +2827,7 @@ function setTryoutWarning(source, warn) {
   hint.classList.toggle('warn', warn);
   hint.textContent = warn
     ? 'Your system input method is handling these keys. Switch it to English (ABC / US) to try this keyboard here.'
-    : `Types with ${source.name} here without switching your system input.`;
+    : (source.idleHint || `Types with ${source.name} here without switching your system input.`);
 }
 
 // Some virtual and remote keyboards send keys without a scan code, which
