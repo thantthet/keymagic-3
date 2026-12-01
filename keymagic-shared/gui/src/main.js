@@ -2,7 +2,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
 import { escapeHtml, jsArg } from './js/html.js';
-import { keyboardHtml, keyOutput, allKeys, codepoints } from './js/keyboard-view.js';
+import { keyboardHtml, keyOutput, allKeys, codepoints, printLayout } from './js/keyboard-view.js';
 
 // Tag the page with the platform before first paint so the platform styles
 // (title bar, sidebar material, fonts) apply straight away. loadPlatformInfo()
@@ -2667,6 +2667,16 @@ window.showLayoutView = async function(keyboardId) {
 
 function setupLayoutView() {
   document.getElementById('layout-back')?.addEventListener('click', () => switchPage('keyboards'));
+  document.getElementById('layout-print')?.addEventListener('click', () => {
+    const keyboard = keyboards.find(k => k.id === layoutState.keyboardId);
+    if (!keyboard || !layoutState.data) return;
+    printLayout({
+      name: keyboard.name,
+      description: keyboard.description,
+      data: layoutState.data,
+      os: platformInfo ? platformInfo.os : 'windows',
+    });
+  });
   document.getElementById('layout-popout')?.addEventListener('click', () => {
     if (layoutState.keyboardId) viewKeyboardLayout(layoutState.keyboardId);
   });

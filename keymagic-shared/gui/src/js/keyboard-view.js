@@ -66,3 +66,39 @@ export function keyboardHtml(data, { os, layer, selected = null }) {
 export function codepoints(text) {
   return Array.from(text).map(ch => 'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
 }
+
+// A printable sheet with both layers, for Print / Save as PDF.
+export function printSheetHtml({ name, description, data, os }) {
+  const layer = (title, key) => `
+    <section class="print-layer">
+      <h2>${title}</h2>
+      <div class="layout-keyboard">${keyboardHtml(data, { os, layer: key })}</div>
+    </section>`;
+  return `
+    <header class="print-header">
+      <h1>${escapeHtml(name)}</h1>
+      ${description ? `<p>${escapeHtml(description)}</p>` : ''}
+    </header>
+    ${layer('Normal', 'normal')}
+    ${layer('Shift', 'shift')}
+    <footer class="print-footer">KeyMagic keyboard layout · keymagic.net</footer>
+  `;
+}
+
+// Opens the system print dialog, where the layout can also be saved as a PDF.
+export async function printLayout(options) {
+  let root = document.getElementById('print-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'print-root';
+    root.className = 'print-root';
+    document.body.appendChild(root);
+  }
+  root.innerHTML = printSheetHtml(options);
+  try {
+    await window.__TAURI__.webview.getCurrentWebview().print();
+  } catch (error) {
+    console.error('Webview print failed, using window.print():', error);
+    window.print();
+  }
+}

@@ -4174,3 +4174,100 @@ button.about-link {
 .ill-muted {
   color: var(--text-3);
 }
+
+/* ------------------------------------------------------------------
+   Printing a keyboard layout (Print / Save as PDF)
+   ------------------------------------------------------------------ */
+.print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  .platform-macos,
+  .platform-macos body {
+    background: #FFFFFF !important;
+    height: auto;
+    overflow: visible;
+    display: block;
+  }
+
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+
+  /* Light colours whatever the app theme is */
+  .print-root {
+    display: block;
+    color: #111111;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    --keycap: #FFFFFF;
+    --keycap-border: #9A9AA0;
+    --hover: #EEEEF0;
+    --sidebar: #FFFFFF;
+    --separator: #CCCCCC;
+    --text: #111111;
+    --text-2: #555555;
+    --text-3: #8A8A8F;
+  }
+
+  .print-header {
+    margin-bottom: 8mm;
+  }
+
+  .print-header h1 {
+    font-size: 20pt;
+    font-weight: 700;
+  }
+
+  .print-header p {
+    font-size: 10pt;
+    color: #555555;
+    margin-top: 2mm;
+  }
+
+  .print-layer {
+    margin-bottom: 6mm;
+    break-inside: avoid;
+  }
+
+  .print-layer h2 {
+    font-size: 11pt;
+    font-weight: 600;
+    color: #555555;
+    margin-bottom: 2mm;
+  }
+
+  .print-root .layout-keyboard {
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    gap: 3px;
+  }
+
+  .print-root .layout-row {
+    gap: 3px;
+  }
+
+  .print-root .layout-key {
+    height: 38px;
+    padding: 2px 4px;
+  }
+
+  .print-root .key-output {
+    font-size: 15px;
+  }
+
+  .print-footer {
+    font-size: 8pt;
+    color: #8A8A8F;
+  }
+}
