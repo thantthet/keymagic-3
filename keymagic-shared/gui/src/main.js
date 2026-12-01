@@ -1363,24 +1363,17 @@ async function loadCurrentVersion() {
 
 // Load version on about page
 async function loadAboutVersion() {
+  const versionElement = document.getElementById('about-version');
+  const platformElement = document.getElementById('about-platform');
   try {
-    const aboutVersionElement = document.getElementById('about-version');
-    if (aboutVersionElement) {
-      try {
-        const version = await invoke('get_app_version');
-        aboutVersionElement.textContent = version;
-      } catch (error) {
-        console.error('Failed to get app version:', error);
-        aboutVersionElement.textContent = '2.0.0';
-      }
-    }
+    versionElement.textContent = `Version ${await invoke('get_app_version')}`;
   } catch (error) {
-    console.error('Failed to load about version:', error);
-    const aboutVersionElement = document.getElementById('about-version');
-    if (aboutVersionElement) {
-      aboutVersionElement.textContent = '-';
-    }
+    console.error('Failed to get app version:', error);
+    versionElement.textContent = '';
   }
+  const names = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+  const os = platformInfo && names[platformInfo.os];
+  platformElement.textContent = os ? ` · ${os}` : '';
 }
 
 // Language profile management

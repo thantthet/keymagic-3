@@ -337,22 +337,43 @@
 
         <!-- About Page -->
         <div class="page" id="about-page">
-          <div class="page-header" data-tauri-drag-region>
-            <h1 data-tauri-drag-region>About KeyMagic</h1>
+          <div class="about-drag" data-tauri-drag-region></div>
+          <div class="about-hero">
+            <img class="about-icon" src="assets/keymagic-logo.png" alt="" width="96" height="96">
+            <h1>KeyMagic 3</h1>
+            <p class="about-tagline">Type in your own language with keyboard layouts you can make yourself.</p>
+            <p class="about-version"><span id="about-version">–</span><span id="about-platform"></span></p>
+            <button class="btn btn-secondary btn-sm" onclick="switchPage('settings'); checkForUpdates();">Check for Updates</button>
           </div>
-          
-          <div class="about-content">
-            <div class="about-logo">
-              <img src="assets/keymagic-logo.png" alt="KeyMagic Logo" width="128" height="128">
-            </div>
-            <h2>KeyMagic 3</h2>
-            <p>A powerful input method editor for typing in various languages.</p>
-            <p class="version-info">Version <span id="about-version">-</span> - Built with Rust and Tauri</p>
-            <div class="about-links">
-              <a href="https://keymagic.net" target="_blank">Website</a>
-              <a href="https://github.com/thantthet/keymagic-3" target="_blank">GitHub</a>
-            </div>
+
+          <div class="settings-card about-links">
+              <a class="about-link" href="https://keymagic.net" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Website</span><span class="about-link-sub">keymagic.net · keyboards and help</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
+              <a class="about-link" href="https://github.com/thantthet/keymagic-3" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Source Code</span><span class="about-link-sub">github.com/thantthet/keymagic-3</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
+              <a class="about-link" href="https://github.com/thantthet/keymagic-3/issues" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Report a Problem</span><span class="about-link-sub">Open an issue on GitHub</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
+              <a class="about-link" href="https://github.com/thantthet/keymagic-3/blob/master/docs/KMS_FORMAT.md" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Keyboard Format Guide</span><span class="about-link-sub">How to write a KeyMagic script (.kms)</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
           </div>
+
+          <p class="about-legal">
+            Free and open source under the
+            <a href="https://github.com/thantthet/keymagic-3/blob/master/LICENSE" target="_blank">GNU General Public License v2</a>.
+            © KeyMagic Contributors.
+          </p>
         </div>
       </main>
     </div>
