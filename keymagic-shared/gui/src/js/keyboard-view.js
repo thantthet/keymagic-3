@@ -42,6 +42,15 @@ export function keyOutput(data, code, layer) {
   return layer === 'shift' ? mapping.shifted : mapping.unshifted;
 }
 
+// How a key's output is shown on a key cap. Keyboards often type a vowel
+// sign after a no-break or zero-width space so it has something to sit on;
+// show the usual dotted circle instead, since not every font has a glyph for
+// the space (Padauk on Linux draws a box). Other lone marks get the circle
+// from the text shaper already.
+export function displayOutput(text) {
+  return text ? text.replace(/[\u00A0\u200B\u200C\u200D](?=\p{M})/gu, '\u25CC') : text;
+}
+
 export function keyboardHtml(data, { os, layer, selected = null }) {
   return [...LAYOUT_ROWS, bottomRow(os)].map(row => `
     <div class="layout-row">
@@ -56,7 +65,7 @@ export function keyboardHtml(data, { os, layer, selected = null }) {
         const shown = out === null || out === undefined ? '' : out;
         return `<button class="layout-key${mapped ? ' mapped' : ''}${selected === code ? ' selected' : ''}" style="${style}" data-code="${code}" title="${escapeHtml(label)}">
           <span class="key-label">${code === 'Space' ? '' : escapeHtml(label)}</span>
-          <span class="key-output">${escapeHtml(shown.trim() === '' && code !== 'Space' ? '' : shown)}</span>
+          <span class="key-output">${escapeHtml(shown.trim() === '' && code !== 'Space' ? '' : displayOutput(shown))}</span>
         </button>`;
       }).join('')}
     </div>

@@ -2,7 +2,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
 import { escapeHtml, jsArg } from './js/html.js';
-import { keyboardHtml, keyOutput, allKeys, codepoints, printLayout } from './js/keyboard-view.js';
+import { keyboardHtml, keyOutput, allKeys, codepoints, printLayout, displayOutput } from './js/keyboard-view.js';
 
 // Tag the page with the platform before first paint so the platform styles
 // (title bar, sidebar material, fonts) apply straight away. loadPlatformInfo()
@@ -2634,7 +2634,7 @@ function renderLayoutDetails() {
   const normal = keyOutput(layoutState.data, code, 'normal') || '';
   const shifted = keyOutput(layoutState.data, code, 'shift') || '';
   const current = layoutState.layer === 'shift' ? shifted : normal;
-  const describe = (text) => text ? `${escapeHtml(text)} <span class="codepoint">${codepoints(text)}</span>` : '<span class="kb-muted">nothing</span>';
+  const describe = (text) => text ? `${escapeHtml(displayOutput(text))} <span class="codepoint">${codepoints(text)}</span>` : '<span class="kb-muted">nothing</span>';
 
   pane.innerHTML = `
     <div class="layout-details-glyph">${escapeHtml(current.trim() ? current : '·')}</div>
