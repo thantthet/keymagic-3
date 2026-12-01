@@ -110,6 +110,9 @@ pub fn run() {
             }))?;
             
             
+            #[cfg(target_os = "windows")]
+            commands::apply_window_backdrop(app);
+
             // Check for updates on startup (async)
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -136,6 +139,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
+            commands::window_backdrop,
             commands::get_keyboards,
             commands::get_active_keyboard,
             commands::set_active_keyboard,

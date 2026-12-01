@@ -95,6 +95,42 @@ pub fn get_platform_info(state: State<AppState>) -> Result<PlatformInfo, String>
     Ok(state.get_platform_info())
 }
 
+/// The system backdrop behind the main window, if any. The page only turns
+/// its title bar and sidebar see-through when this is set, so Windows 10 and
+/// older builds keep the solid look.
+static WINDOW_BACKDROP: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Puts Mica behind the main window on Windows 11 (build 22000 and later).
+#[cfg(target_os = "windows")]
+pub fn apply_window_backdrop(app: &tauri::App) {
+    use tauri::window::{Effect, EffectsBuilder};
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+
+    let build = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("CurrentBuildNumber"))
+        .ok()
+        .and_then(|build| build.parse::<u32>().ok())
+        .unwrap_or(0);
+    if build < 22000 {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    match window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build()) {
+        Ok(()) => {
+            let _ = WINDOW_BACKDROP.set("mica");
+        }
+        Err(e) => log::warn!("Failed to apply Mica: {}", e),
+    }
+}
+
+#[tauri::command]
+pub fn window_backdrop() -> Option<String> {
+    WINDOW_BACKDROP.get().map(|backdrop| backdrop.to_string())
+}
+
 #[tauri::command]
 pub fn get_keyboards(state: State<AppState>) -> Result<Vec<KeyboardInfo>, String> {
     Ok(state.get_keyboards())

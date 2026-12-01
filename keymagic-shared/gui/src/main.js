@@ -15,6 +15,12 @@ function setPlatformClass(os) {
 setPlatformClass(/Mac/i.test(navigator.userAgent) ? 'macos'
   : /Windows/i.test(navigator.userAgent) ? 'windows' : 'linux');
 
+// On Windows 11 the backend puts Mica behind the window; the title bar and
+// sidebar only go see-through once it confirms, so other systems stay solid.
+invoke('window_backdrop').then((backdrop) => {
+  if (backdrop) document.documentElement.classList.add(`backdrop-${backdrop}`);
+}).catch(() => {});
+
 function setupTitleBar() {
   const { getCurrentWindow } = window.__TAURI__.window;
   const appWindow = getCurrentWindow();

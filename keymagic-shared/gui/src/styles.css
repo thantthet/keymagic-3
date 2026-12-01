@@ -305,6 +305,26 @@ body {
   background-color: var(--window);
 }
 
+/* Windows 11 Mica: the title bar and sidebar show the system backdrop and
+   the content sits on its own layer with a rounded top-left corner, like
+   WinUI's NavigationView. Only set once the backend has applied Mica. */
+.backdrop-mica,
+.backdrop-mica body,
+.backdrop-mica .titlebar,
+.backdrop-mica .sidebar {
+  background-color: transparent;
+}
+
+.backdrop-mica .sidebar {
+  border-right: none;
+}
+
+.backdrop-mica .main-content {
+  border-top: 1px solid var(--separator);
+  border-left: 1px solid var(--separator);
+  border-top-left-radius: 8px;
+}
+
 /* Pages */
 .page {
   display: none;
