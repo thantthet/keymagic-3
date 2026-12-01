@@ -105,8 +105,15 @@ class KMInputController: IMKInputController {
     
     // MARK: - Key Event Handling
     
+    /// The KeyMagic configurator. Its Try it field types through its own engine,
+    /// so the input method leaves every key alone there.
+    private static let configuratorBundleId = "net.keymagic.KeyMagic3"
+
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        
+        if currentBundleId == Self.configuratorBundleId {
+            return false
+        }
+
         // Get keycode and modifiers
         let keycode = event.keyCode
         let modifiers = event.modifierFlags.rawValue

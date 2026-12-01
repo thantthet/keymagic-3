@@ -93,6 +93,7 @@ private:
     
     // Composition edit session determination
     bool ShouldUseCompositionEditSession();
+    bool IsConfiguratorProcess();
     
     // Member variables
     LONG m_cRef;
@@ -129,6 +130,10 @@ private:
     // Direct mode edits text through TSF in apps with a full TSF text store, and with injected
     // keys (SendInput) otherwise. m_forceSendInput comes from the SendInputHosts setting;
     // m_tsfEditUnreliable is set when a TSF edit didn't take effect in this process.
+    // True in the KeyMagic configurator itself. Its Try it field types through
+    // its own engine, so the text service leaves every key alone there.
+    bool m_isConfiguratorProcess;
+
     bool m_forceSendInput;
     bool m_tsfEditUnreliable;
     bool ShouldForceSendInput();
