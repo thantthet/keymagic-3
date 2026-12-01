@@ -893,7 +893,7 @@ function showModal(title, content, footer) {
 window.hideModal = function() {
   modal.classList.remove('show');
   // Remove any special modal classes
-  modal.classList.remove('modal-compact', 'modal-guide');
+  modal.classList.remove('modal-compact', 'modal-guide', 'modal-hotkey');
 }
 
 
@@ -966,284 +966,282 @@ function showError(message) {
   showToast(message, 'error');
 }
 
-// Hotkey configuration
-let currentHotkeyKeyboard = null;
-let recordedKeys = [];
+// Hotkey dialog
+//
+// The field records a shortcut as it's pressed: modifiers show while held,
+// and the shortcut is taken once a non-modifier key goes down. Esc cancels,
+// Backspace or Delete on its own removes the hotkey.
+const MODIFIER_CODES = /^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/;
+const MAC_SYMBOLS = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘' };
+const MAC_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
+
+let hotkeyDialog = null; // { keyboard, initial, choice: {kind, keys}, held: [] }
+
+function metaKeyName() {
+  const os = platformInfo?.os;
+  return os === 'windows' ? 'Win' : os === 'macos' ? 'Cmd' : 'Super';
+}
+
+// "Ctrl+Shift+Z" style parts for a key event's modifiers
+function heldModifiers(e) {
+  const keys = [];
+  if (e.ctrlKey) keys.push('Ctrl');
+  if (e.shiftKey) keys.push('Shift');
+  if (e.altKey) keys.push('Alt');
+  if (e.metaKey) keys.push(metaKeyName());
+  return keys;
+}
+
+// The hotkey name for a non-modifier key, from its physical code
+function hotkeyKeyName(e) {
+  const code = e.code || '';
+  const named = {
+    Space: 'Space', Enter: 'Enter', Tab: 'Tab', Escape: 'Esc', Backspace: 'Backspace',
+    Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+    ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+  };
+  if (named[code]) return named[code];
+  if (/^F\d{1,2}$/.test(code)) return code;
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
+  if (code) return code;
+  return e.key && e.key.length === 1 ? e.key.toUpperCase() : '';
+}
+
+// Stored hotkeys may be upper case ("CTRL+SHIFT+M"); use one spelling
+function normalizeHotkeyKey(key) {
+  const k = String(key).toLowerCase();
+  if (k === 'ctrl' || k === 'control') return 'Ctrl';
+  if (k === 'shift') return 'Shift';
+  if (k === 'alt' || k === 'option' || k === 'opt') return 'Alt';
+  if (['cmd', 'command', 'meta', 'super', 'win', 'windows'].includes(k)) return metaKeyName();
+  return key.length === 1 ? key.toUpperCase() : key;
+}
+
+// Keycap labels for recorded keys: symbols on macOS, names elsewhere
+function hotkeyCapLabels(rawKeys) {
+  const keys = rawKeys.map(normalizeHotkeyKey);
+  if (platformInfo?.os !== 'macos') return keys;
+  const mods = MAC_ORDER.filter(m => keys.includes(m));
+  const rest = keys.filter(k => !MAC_ORDER.includes(k));
+  return [...mods.map(m => MAC_SYMBOLS[m]), ...rest];
+}
+
+function hotkeyCapsHtml(labels, pending = false) {
+  const caps = labels.map(k => `<span class="hk-cap">${escapeHtml(k)}</span>`);
+  if (pending) caps.push('<span class="hk-cap hk-cap-pending"></span>');
+  return caps.join('');
+}
+
+// The keyboard's hotkey when the dialog opens
+function hotkeyChoiceFor(keyboard) {
+  if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
+    return keyboard.hotkey === ''
+      ? { kind: 'none', keys: [] }
+      : { kind: 'custom', keys: keyboard.hotkey.split('+'),
+          labels: keyboard.display_hotkey ? hotkeyParts(keyboard.display_hotkey) : null };
+  }
+  if (keyboard.default_hotkey) return { kind: 'default', keys: keyboard.default_hotkey.split('+') };
+  return { kind: 'none', keys: [] };
+}
+
+function defaultHotkeyLabels(keyboard) {
+  if (!keyboard.default_hotkey) return [];
+  return hotkeyParts(keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey));
+}
+
+function renderHotkeyDialog() {
+  if (!hotkeyDialog) return;
+  const { keyboard, choice, held, initial } = hotkeyDialog;
+  const field = document.getElementById('hk-field');
+  const status = document.getElementById('hk-status');
+  if (!field || !status) return;
+
+  let caps;
+  if (held.length) {
+    caps = hotkeyCapsHtml(hotkeyCapLabels(held), true);
+  } else if (choice.kind === 'none') {
+    caps = '<span class="hk-empty">No hotkey</span>';
+  } else if (choice.kind === 'default') {
+    caps = hotkeyCapsHtml(defaultHotkeyLabels(keyboard));
+  } else {
+    caps = hotkeyCapsHtml(choice.labels || hotkeyCapLabels(choice.keys));
+  }
+  document.getElementById('hk-keys').innerHTML = caps;
+
+  const recording = document.activeElement === field;
+  field.classList.toggle('recording', recording);
+  if (held.length) {
+    status.textContent = 'Now press a key to finish the shortcut.';
+  } else if (recording) {
+    status.textContent = 'Press the new shortcut. Esc cancels, Delete removes it.';
+  } else if (choice.kind === 'default') {
+    status.textContent = "This keyboard's default hotkey.";
+  } else if (choice.kind === 'custom') {
+    status.textContent = 'Your own hotkey.';
+  } else {
+    status.textContent = keyboard.default_hotkey
+      ? 'Switching to this keyboard by hotkey is turned off.'
+      : 'This keyboard has no default hotkey.';
+  }
+
+  const useDefault = document.getElementById('hk-use-default');
+  if (useDefault) useDefault.disabled = choice.kind === 'default';
+  document.getElementById('hk-remove').disabled = choice.kind === 'none';
+
+  const sameKeys = (a, b) => a.map(normalizeHotkeyKey).join('+') === b.map(normalizeHotkeyKey).join('+');
+  const changed = choice.kind !== initial.kind || !sameKeys(choice.keys, initial.keys);
+  document.getElementById('hk-save').disabled = !changed;
+}
+
+function showHotkeyMessage(text, kind = 'error') {
+  const box = document.getElementById('hk-message');
+  if (!box) return;
+  box.hidden = !text;
+  box.className = `hk-message ${kind}`;
+  box.textContent = text || '';
+}
+
+function setHotkeyChoice(kind, keys = []) {
+  hotkeyDialog.choice = { kind, keys };
+  hotkeyDialog.held = [];
+  showHotkeyMessage('');
+  renderHotkeyDialog();
+}
+
+function onHotkeyFieldKeyDown(e) {
+  // Leave Tab and Shift+Tab to move focus, so the dialog works from the keyboard
+  if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  const modifiers = heldModifiers(e);
+
+  if (MODIFIER_CODES.test(e.code) || e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') {
+    hotkeyDialog.held = modifiers;
+    showHotkeyMessage('');
+    renderHotkeyDialog();
+    return;
+  }
+
+  if (!modifiers.length && e.code === 'Escape') {
+    window.cancelHotkeyConfig();
+    return;
+  }
+  if (!modifiers.length && (e.code === 'Backspace' || e.code === 'Delete')) {
+    setHotkeyChoice('none');
+    return;
+  }
+
+  const key = hotkeyKeyName(e);
+  if (!key) return;
+  hotkeyDialog.held = [];
+  if (!modifiers.length && !/^F\d{1,2}$/.test(key)) {
+    const mods = platformInfo?.os === 'macos' ? '⌃, ⌥ or ⌘' : 'Ctrl or Alt';
+    showHotkeyMessage(`Add ${mods} so the hotkey doesn't get in the way of typing.`);
+    renderHotkeyDialog();
+    return;
+  }
+  setHotkeyChoice('custom', [...modifiers, key]);
+}
+
+function onHotkeyFieldKeyUp(e) {
+  if (!hotkeyDialog || !hotkeyDialog.held.length) return;
+  hotkeyDialog.held = heldModifiers(e);
+  renderHotkeyDialog();
+}
 
 window.configureHotkey = function(keyboardId) {
   const keyboard = keyboards.find(k => k.id === keyboardId);
   if (!keyboard) return;
-  
-  currentHotkeyKeyboard = keyboard;
-  recordedKeys = [];
-  
-  // Determine initial display value and state
-  let initialValue = '';
-  let statusText = '';
-  
-  if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
-    // Custom hotkey is set
-    if (keyboard.hotkey === '') {
-      // Explicitly no hotkey
-      initialValue = '';
-      statusText = '<span style="color: var(--warning-color)">Currently: No hotkey (explicitly disabled)</span>';
-    } else {
-      // Custom hotkey
-      initialValue = keyboard.display_hotkey || formatHotkeyForDisplay(keyboard.hotkey);
-      recordedKeys = keyboard.hotkey.split('+');
-      statusText = '<span style="color: var(--success-color)">Currently: Custom hotkey</span>';
-    }
-  } else if (keyboard.default_hotkey) {
-    // Using default hotkey
-    initialValue = keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey);
-    recordedKeys = keyboard.default_hotkey.split('+');
-    statusText = '<span style="color: var(--primary-color)">Currently: Using default hotkey</span>';
-  } else {
-    // No hotkey at all
-    initialValue = '';
-    statusText = '<span style="color: var(--text-secondary)">Currently: No hotkey available</span>';
-  }
-  
-  // Add compact class to modal for hotkey configuration
-  modal.classList.add('modal-compact');
-  
+
+  const initial = hotkeyChoiceFor(keyboard);
+  hotkeyDialog = { keyboard, initial, choice: { ...initial }, held: [] };
+
+  const defaultCaps = defaultHotkeyLabels(keyboard);
+  modal.classList.add('modal-compact', 'modal-hotkey');
   showModal(
-    'Configure Hotkey',
+    'Hotkey',
     `
-      <p>Configuring hotkey for: <strong>${escapeHtml(keyboard.name)}</strong></p>
-      ${statusText}
-      <div class="hotkey-input-container">
-        <input type="text" id="hotkey-input" class="hotkey-input" 
-               placeholder="Press key combination or leave empty..." 
-               value="${escapeHtml(initialValue)}"
-               readonly>
-        <button class="btn btn-secondary" onclick="clearHotkey()">Clear</button>
-        ${keyboard.default_hotkey ? 
-          `<button class="btn btn-secondary" onclick="useDefaultHotkey()">Use Default</button>` : 
-          ''
-        }
+      <p class="hk-intro">Press it anywhere to switch to <strong>${escapeHtml(keyboard.name)}</strong>.</p>
+      <button type="button" class="hk-field" id="hk-field" aria-label="Hotkey for ${escapeHtml(keyboard.name)}. Press a new shortcut to change it.">
+        <span class="hk-keys" id="hk-keys"></span>
+      </button>
+      <p class="hk-status" id="hk-status" aria-live="polite"></p>
+      <div class="hk-message" id="hk-message" role="alert" hidden></div>
+      <div class="hk-options">
+        ${keyboard.default_hotkey ? `
+          <button type="button" class="hk-option" id="hk-use-default">
+            Use default <span class="hk-option-caps">${hotkeyCapsHtml(defaultCaps)}</span>
+          </button>` : ''}
+        <button type="button" class="hk-option" id="hk-remove">No hotkey</button>
       </div>
-      <div id="hotkey-validation-error" class="validation-error" style="display: none; margin-top: 10px;"></div>
-      <p class="hotkey-hint">Press the desired key combination (e.g., Ctrl+Shift+M) or click Clear to remove hotkey</p>
-      ${keyboard.default_hotkey ? 
-        `<p class="hotkey-default">Default hotkey: ${escapeHtml(keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey))}</p>` : 
-        '<p class="hotkey-default">No default hotkey available</p>'}
     `,
     `
       <button class="btn btn-secondary" onclick="cancelHotkeyConfig()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveHotkey()">Save</button>
+      <button class="btn btn-primary" id="hk-save" onclick="saveHotkey()">Save</button>
     `
   );
-  
-  // Focus on the input and set up key listeners
-  setTimeout(() => {
-    const input = document.getElementById('hotkey-input');
-    input.focus();
-    input.addEventListener('keydown', recordHotkey);
-  }, 100);
-}
 
-function recordHotkey(e) {
-  e.preventDefault();
-  e.stopPropagation();
-  
-  // Clear any validation error
-  const errorDiv = document.getElementById('hotkey-validation-error');
-  if (errorDiv) {
-    errorDiv.style.display = 'none';
-  }
-  
-  recordedKeys = [];
-  
-  // Record modifiers
-  if (e.ctrlKey) recordedKeys.push('Ctrl');
-  if (e.shiftKey) recordedKeys.push('Shift');
-  if (e.altKey) recordedKeys.push('Alt');
-  if (e.metaKey) {
-    // Platform-specific meta key name
-    if (platformInfo && platformInfo.os === 'windows') {
-      recordedKeys.push('Win');
-    } else if (platformInfo && platformInfo.os === 'macos') {
-      recordedKeys.push('Cmd');
-    } else {
-      recordedKeys.push('Super');
-    }
-  }
-  
-  // Record the main key - use e.code for reliability, especially with Ctrl+Alt
-  if (e.code) {
-    // Special keys mapping
-    const keyMap = {
-      'F1': 'F1', 'F2': 'F2', 'F3': 'F3', 'F4': 'F4',
-      'F5': 'F5', 'F6': 'F6', 'F7': 'F7', 'F8': 'F8',
-      'F9': 'F9', 'F10': 'F10', 'F11': 'F11', 'F12': 'F12',
-      'Space': 'Space', 'Enter': 'Enter', 'Tab': 'Tab',
-      'Escape': 'Esc', 'Backspace': 'Backspace', 'Delete': 'Delete',
-      'Home': 'Home', 'End': 'End', 'PageUp': 'PageUp', 'PageDown': 'PageDown',
-      'ArrowUp': 'Up', 'ArrowDown': 'Down', 'ArrowLeft': 'Left', 'ArrowRight': 'Right'
-    };
-    
-    // Check if it's a special key
-    if (keyMap[e.code]) {
-      recordedKeys.push(keyMap[e.code]);
-    }
-    // Handle digit keys (Digit0-Digit9)
-    else if (e.code.startsWith('Digit')) {
-      recordedKeys.push(e.code.replace('Digit', ''));
-    }
-    // Handle letter keys (KeyA-KeyZ)
-    else if (e.code.startsWith('Key')) {
-      recordedKeys.push(e.code.replace('Key', ''));
-    }
-    // Handle numpad keys
-    else if (e.code.startsWith('Numpad')) {
-      recordedKeys.push('Num' + e.code.replace('Numpad', ''));
-    }
-    // Handle other keys by code
-    else if (e.code && !e.code.includes('Shift') && !e.code.includes('Control') && !e.code.includes('Alt') && !e.code.includes('Meta')) {
-      // For other keys, try to extract a meaningful name
-      recordedKeys.push(e.code);
-    }
-  } else if (e.key && e.key.length === 1) {
-    // Fallback to e.key only if e.code is not available
-    recordedKeys.push(e.key.toUpperCase());
-  }
-  
-  // Update the input display
-  const hotkeyString = recordedKeys.join('+');
-  document.getElementById('hotkey-input').value = hotkeyString;
-}
+  const field = document.getElementById('hk-field');
+  field.addEventListener('keydown', onHotkeyFieldKeyDown);
+  field.addEventListener('keyup', onHotkeyFieldKeyUp);
+  field.addEventListener('focus', renderHotkeyDialog);
+  field.addEventListener('blur', () => {
+    if (hotkeyDialog) hotkeyDialog.held = [];
+    renderHotkeyDialog();
+  });
+  document.getElementById('hk-use-default')?.addEventListener('click', () => setHotkeyChoice('default', initial.kind === 'default' ? initial.keys : keyboard.default_hotkey.split('+')));
+  document.getElementById('hk-remove').addEventListener('click', () => setHotkeyChoice('none'));
 
-window.clearHotkey = function() {
-  recordedKeys = [];
-  document.getElementById('hotkey-input').value = '';
-  // Clear any validation error
-  const errorDiv = document.getElementById('hotkey-validation-error');
-  if (errorDiv) {
-    errorDiv.style.display = 'none';
-  }
-}
-
-window.useDefaultHotkey = function() {
-  if (currentHotkeyKeyboard && currentHotkeyKeyboard.default_hotkey) {
-    // Set special marker to indicate we want to use default
-    recordedKeys = ['USE_DEFAULT'];
-    document.getElementById('hotkey-input').value = currentHotkeyKeyboard.default_display_hotkey || formatHotkeyForDisplay(currentHotkeyKeyboard.default_hotkey);
-    // Clear any validation error
-    const errorDiv = document.getElementById('hotkey-validation-error');
-    if (errorDiv) {
-      errorDiv.style.display = 'none';
-    }
-  }
+  renderHotkeyDialog();
+  setTimeout(() => field.focus(), 50);
 }
 
 window.cancelHotkeyConfig = function() {
-  const input = document.getElementById('hotkey-input');
-  if (input) {
-    input.removeEventListener('keydown', recordHotkey);
-  }
-  currentHotkeyKeyboard = null;
-  recordedKeys = [];
+  hotkeyDialog = null;
   hideModal();
 }
 
-// Validate hotkey using backend logic
-async function validateHotkey(hotkeyString, recordedKeys) {
-  if (!hotkeyString) {
-    return { valid: true }; // Empty hotkey is valid (removes hotkey)
-  }
-  
-  // Special case for "use default" - don't validate the displayed string
-  if (recordedKeys && recordedKeys.length === 1 && recordedKeys[0] === 'USE_DEFAULT') {
-    return { valid: true };
-  }
-  
-  try {
-    await invoke('validate_hotkey', { hotkey: hotkeyString });
-    return { valid: true };
-  } catch (error) {
-    return { 
-      valid: false, 
-      error: error.toString().replace('Error: ', '')
-    };
-  }
-}
-
 window.saveHotkey = async function() {
-  const input = document.getElementById('hotkey-input');
-  if (input) {
-    input.removeEventListener('keydown', recordHotkey);
-  }
-  
-  if (currentHotkeyKeyboard) {
+  if (!hotkeyDialog) return;
+  const { keyboard, choice } = hotkeyDialog;
+  const saveButton = document.getElementById('hk-save');
+
+  let hotkeyValue;
+  let successMessage;
+  if (choice.kind === 'default') {
+    hotkeyValue = null;
+    successMessage = 'Using the default hotkey';
+  } else if (choice.kind === 'none') {
+    hotkeyValue = '';
+    successMessage = 'Hotkey removed';
+  } else {
+    hotkeyValue = choice.keys.join('+');
+    successMessage = 'Hotkey saved';
     try {
-      let hotkeyValue;
-      let successMessage;
-      
-      if (recordedKeys.length === 1 && recordedKeys[0] === 'USE_DEFAULT') {
-        // User wants to use default hotkey - send null
-        hotkeyValue = null;
-        successMessage = 'Restored default hotkey';
-      } else if (recordedKeys.length === 0) {
-        // User cleared the hotkey - send empty string
-        hotkeyValue = "";
-        successMessage = 'Hotkey removed';
-      } else {
-        // User set a custom hotkey
-        hotkeyValue = recordedKeys.join('+');
-        
-        // Validate the hotkey before saving
-        const validation = await validateHotkey(hotkeyValue, recordedKeys);
-        
-        if (!validation.valid) {
-          // Show error in the modal
-          const errorDiv = document.getElementById('hotkey-validation-error');
-          if (errorDiv) {
-            errorDiv.textContent = validation.error;
-            errorDiv.style.display = 'block';
-            errorDiv.className = 'validation-error';
-          }
-          // Re-add the event listener since we removed it at the start
-          if (input) {
-            input.addEventListener('keydown', recordHotkey);
-          }
-          return; // Don't close the dialog
-        }
-        
-        // Check if hotkey has modifiers (warning only)
-        const hasModifier = /Ctrl|Alt|Shift|Win|Cmd|Meta|Super/i.test(hotkeyValue);
-        if (!hasModifier) {
-          const errorDiv = document.getElementById('hotkey-validation-error');
-          if (errorDiv) {
-            errorDiv.textContent = '⚠️ Warning: Hotkey without modifiers may interfere with normal typing. Consider adding Ctrl, Alt, or Shift.';
-            errorDiv.style.display = 'block';
-            errorDiv.className = 'validation-warning';
-          }
-        }
-        
-        successMessage = 'Hotkey configured';
-      }
-      
-      await invoke('update_hotkey', {
-        keyboardId: currentHotkeyKeyboard.id,
-        hotkey: hotkeyValue
-      });
-      
-      // Reload keyboard list to get the updated display_hotkey from backend
-      await loadKeyboards();
-      await updateTrayMenu();
-      
-      showSuccess(successMessage);
-      
-      // Only close modal on success
-      currentHotkeyKeyboard = null;
-      recordedKeys = [];
-      hideModal();
+      await invoke('validate_hotkey', { hotkey: hotkeyValue });
     } catch (error) {
-      console.error('Failed to save hotkey:', error);
-      showError('Failed to save hotkey: ' + (error.message || error));
-      // Don't close the dialog on error
+      showHotkeyMessage(String(error).replace(/^Error:\s*/, ''));
+      document.getElementById('hk-field')?.focus();
+      return;
     }
+  }
+
+  if (saveButton) saveButton.disabled = true;
+  try {
+    await invoke('update_hotkey', { keyboardId: keyboard.id, hotkey: hotkeyValue });
+    // Reload so the list shows the backend's display form of the hotkey
+    await loadKeyboards();
+    await updateTrayMenu();
+    hotkeyDialog = null;
+    hideModal();
+    showSuccess(successMessage);
+  } catch (error) {
+    console.error('Failed to save hotkey:', error);
+    showHotkeyMessage('Couldn\'t save the hotkey: ' + (error.message || error));
+    if (saveButton) saveButton.disabled = false;
   }
 }
 

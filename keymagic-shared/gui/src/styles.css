@@ -511,57 +511,156 @@ body {
 }
 
 
-/* Hotkey Input Modal */
-.hotkey-input-container {
+/* ------------------------------------------------------------------
+   Hotkey dialog
+   ------------------------------------------------------------------ */
+.modal-hotkey .modal-content {
+  max-width: 420px;
+}
+
+.hk-intro {
+  color: var(--text-2);
+  margin-bottom: 14px;
+}
+
+.hk-intro strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The recording field: shows the shortcut as large key caps */
+.hk-field {
+  appearance: none;
   display: flex;
-  gap: 10px;
-  margin: 20px 0;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 76px;
+  padding: 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 10px;
+  background: var(--pane);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+  transition: border-color 0.12s, box-shadow 0.12s, background-color 0.12s;
 }
 
-.modal-compact .hotkey-input-container {
-  margin: 16px 0;
-  gap: 8px;
+.hk-field:hover {
+  border-color: var(--text-3);
 }
 
-.modal-compact .hotkey-input-container .btn-secondary {
-  flex: 0 0 auto;
-  min-width: auto;
-  white-space: nowrap;
-}
-
-.hotkey-input {
-  flex: 1;
-  min-width: 200px;
-  padding: 12px;
-  font-size: 16px;
-  border: 2px solid var(--border-color);
-  border-radius: 6px;
-  background-color: var(--pane);
-  text-align: center;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.hotkey-input:focus {
+.hk-field.recording,
+.hk-field:focus-visible {
   outline: none;
-  border-color: var(--primary-color);
-  background-color: var(--window);
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+  background: var(--window);
 }
 
-.hotkey-hint {
-  font-size: 13px;
-  color: var(--text-secondary);
-  text-align: center;
-  margin-top: 10px;
+.hk-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.hotkey-default {
+.hk-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--keycap);
+  border: 1px solid var(--keycap-border);
+  box-shadow: 0 1px 0 var(--keycap-border);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1;
+}
+
+.hk-cap-pending {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
+  animation: hk-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes hk-pulse {
+  50% { opacity: 0.35; }
+}
+
+.hk-empty {
+  color: var(--text-3);
+  font-size: 15px;
+}
+
+.hk-status {
+  margin-top: 8px;
+  min-height: 18px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--text-2);
   text-align: center;
-  margin-top: 5px;
-  font-style: italic;
+}
+
+.hk-message {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.hk-message.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.hk-options {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.hk-option {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: default;
+}
+
+.hk-option:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.hk-option:disabled {
+  opacity: 0.45;
+}
+
+.hk-option-caps {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.hk-option-caps .hk-cap {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  box-shadow: none;
+  color: var(--text-2);
 }
 
 /* ------------------------------------------------------------------
@@ -981,40 +1080,6 @@ body {
   width: 18px;
   height: 18px;
   cursor: pointer;
-}
-
-.hotkey-setting {
-  margin: 10px 0;
-}
-
-.hotkey-setting label {
-  display: block;
-  font-weight: 500;
-  margin-bottom: 8px;
-  color: var(--text-primary);
-}
-
-.hotkey-input-group {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 5px;
-}
-
-.hotkey-input-field {
-  flex: 1;
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  font-size: 14px;
-  background-color: var(--pane);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.hotkey-input-field:focus {
-  outline: none;
-  border-color: var(--primary-color);
 }
 
 .setting-hint {
