@@ -2677,6 +2677,21 @@ function setTryoutWarning(keyboard, warn) {
     : `Types with ${keyboard.name} here without switching your system input.`;
 }
 
+// Some virtual and remote keyboards send keys without a scan code, which
+// leaves KeyboardEvent.code empty. Recover the physical key from keyCode.
+const KEYCODE_TO_CODE = {
+  8: 'Backspace', 9: 'Tab', 13: 'Enter', 27: 'Escape', 32: 'Space', 46: 'Delete',
+  186: 'Semicolon', 187: 'Equal', 188: 'Comma', 189: 'Minus', 190: 'Period', 191: 'Slash',
+  192: 'Backquote', 219: 'BracketLeft', 220: 'Backslash', 221: 'BracketRight', 222: 'Quote',
+};
+
+function physicalCode(e) {
+  if (e.code) return e.code;
+  if (e.keyCode >= 65 && e.keyCode <= 90) return 'Key' + String.fromCharCode(e.keyCode);
+  if (e.keyCode >= 48 && e.keyCode <= 57) return 'Digit' + String.fromCharCode(e.keyCode);
+  return KEYCODE_TO_CODE[e.keyCode] || '';
+}
+
 function setupTryoutField(field, keyboard) {
   const keyboardId = keyboard.id;
   const passThrough = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Fn', 'OS']);
@@ -2707,7 +2722,7 @@ function setupTryoutField(field, keyboard) {
     setTryoutWarning(keyboard, false);
     const key = {
       key: e.key,
-      code: e.code,
+      code: physicalCode(e),
       shift: e.shiftKey,
       ctrl: e.ctrlKey,
       alt: e.altKey,
