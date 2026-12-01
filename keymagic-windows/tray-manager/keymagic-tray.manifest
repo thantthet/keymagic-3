@@ -8,17 +8,7 @@
   
   <description>KeyMagic Tray Manager</description>
   
-  <dependency>
-    <dependentAssembly>
-      <assemblyIdentity
-        type="win32"
-        name="Microsoft.Windows.Common-Controls"
-        version="6.0.0.0"
-        processorArchitecture="*"
-        publicKeyToken="6595b64144ccf1df"
-        language="*"/>
-    </dependentAssembly>
-  </dependency>
+  <!-- Common Controls 6 is declared by a linker pragma in src/main.cpp -->
   
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>

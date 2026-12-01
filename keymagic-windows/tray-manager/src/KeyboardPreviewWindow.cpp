@@ -8,9 +8,11 @@
 #include <sstream>
 
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "shcore.lib")
 #pragma comment(lib, "usp10.lib")  // Uniscribe library
 
 // KeyMagic FFI declarations
@@ -186,6 +188,18 @@ void KeyboardPreviewWindow::Show(const POINT& anchorPoint, const std::wstring& k
 
     ApplyTheme();
     ApplyWindowStyle();
+
+    // The process is per-monitor DPI aware, so size the preview for the DPI of
+    // the monitor it opens on instead of letting Windows stretch it.
+    UINT dpiX = 96, dpiY = 96;
+    HMONITOR monitor = MonitorFromPoint(anchorPoint, MONITOR_DEFAULTTONEAREST);
+    if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY))) {
+        dpiX = 96;
+    }
+    float scale = BASE_SCALE * static_cast<float>(dpiX) / 96.0f;
+    if (scale != m_scale) {
+        SetScale(scale);
+    }
     m_showShift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     
     // Load keyboard layout
@@ -706,7 +720,8 @@ void KeyboardPreviewWindow::OnPaint(HDC hdc) {
     Gdiplus::Bitmap buffer(width, height, PixelFormat32bppARGB);
     Gdiplus::Graphics graphics(&buffer);
 
-    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
+    // The buffer is painted opaque first, so ClearType can be used
+    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
 
     Gdiplus::SolidBrush backgroundBrush(m_theme.background);

@@ -122,6 +122,7 @@ private:
     static const int BASE_KEY_GAP = 4;
     static const int BASE_MARGIN = 20;
     static const int BASE_TITLE_HEIGHT = 40;
+    static constexpr float BASE_SCALE = 0.7f;  // compact size at 96 DPI
     
     // Scaling
     float m_scale;
