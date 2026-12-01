@@ -61,10 +61,20 @@ let addKeyboardBtn;
 let modal;
 
 // Navigation
+// Sidebar items are list items; make them reachable with Tab and open them
+// with Enter or Space, like links.
 document.querySelectorAll('.nav-item').forEach(item => {
+  item.tabIndex = 0;
+  item.setAttribute('role', 'link');
   item.addEventListener('click', () => {
     const page = item.dataset.page;
     switchPage(page);
+  });
+  item.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      switchPage(item.dataset.page);
+    }
   });
 });
 
@@ -74,6 +84,8 @@ window.switchPage = function(pageName) {
   const navPage = pageName === 'layout' ? 'keyboards' : pageName;
   document.querySelectorAll('.nav-item').forEach(item => {
     item.classList.toggle('active', item.dataset.page === navPage);
+    if (item.dataset.page === navPage) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
   });
   
   // Update pages
