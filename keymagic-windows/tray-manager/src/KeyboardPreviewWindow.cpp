@@ -301,6 +301,11 @@ void KeyboardPreviewWindow::PositionWindow(const POINT& anchorPoint) {
     // Calculate position - try to show above the anchor point
     int x = anchorPoint.x - Scale(BASE_WINDOW_WIDTH) / 2;
     int y = anchorPoint.y - Scale(BASE_WINDOW_HEIGHT) - 10;
+    // The anchor is the cursor on the taskbar; stay above the taskbar
+    const int gap = Scale(12);
+    if (y + Scale(BASE_WINDOW_HEIGHT) > mi.rcWork.bottom - gap) {
+        y = mi.rcWork.bottom - Scale(BASE_WINDOW_HEIGHT) - gap;
+    }
     
     // Adjust if window goes off screen
     if (x < mi.rcWork.left) {
