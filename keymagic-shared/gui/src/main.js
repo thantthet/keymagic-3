@@ -2,6 +2,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
 import { escapeHtml, jsArg } from './js/html.js';
+import { keyboardHtml, keyOutput, allKeys, codepoints } from './js/keyboard-view.js';
 
 // Tag the page with the platform before first paint so the platform styles
 // (title bar, sidebar material, fonts) apply straight away. loadPlatformInfo()
@@ -465,29 +466,24 @@ window.viewKeyboardLayout = async function(keyboardId) {
       return;
     }
 
-    // Detect platform for decorations
-    const platformInfo = await invoke('get_platform_info');
-    const isMac = platformInfo && platformInfo.os === 'macos';
-
-    // Custom titlebar on all platforms.
-    // Windows/Linux: decorations: false hides native chrome — we draw the whole bar.
-    // macOS: keep native chrome for traffic lights, but use Overlay style + hiddenTitle
-    //        so our custom titlebar shares the same row as the traffic lights.
+    // Same window chrome as the main window: an overlay title bar on macOS,
+    // our own title bar on Windows and the desktop's own on Linux.
+    const os = platformInfo ? platformInfo.os : 'windows';
     const layoutWindow = new WebviewWindow(windowLabel, {
       url: `keyboard-layout.html?keyboardId=${encodeURIComponent(keyboardId)}`,
-      title: `${keyboard.name} - Keyboard Layout`,
-      width: 1000,
-      height: 600,
-      minWidth: 400,
-      minHeight: 200,
+      title: `${keyboard.name} – Layout`,
+      width: 900,
+      height: 380,
+      minWidth: 560,
+      minHeight: 260,
       center: true,
       resizable: true,
       minimizable: true,
-      maximizable: true,
-      decorations: isMac,
-      titleBarStyle: isMac ? 'Overlay' : undefined,
-      hiddenTitle: isMac ? true : undefined,
-      alwaysOnTop: false,
+      maximizable: false,
+      decorations: os !== 'windows',
+      titleBarStyle: os === 'macos' ? 'Overlay' : undefined,
+      hiddenTitle: os === 'macos' ? true : undefined,
+      alwaysOnTop: localStorage.getItem('layout_popout_pinned') === 'true',
       skipTaskbar: false
     });
 
@@ -2604,67 +2600,16 @@ window.addEventListener('DOMContentLoaded', init);
 // Layout view: shows what each key types for one keyboard
 // ------------------------------------------------------------------
 
-// [code, label, normal char, shift char, width in key units]; null chars mark
-// keys that type nothing on their own (Tab, Shift, ...).
-const LAYOUT_ROWS = [
-  [['Backquote', '`', '`', '~'], ['Digit1', '1', '1', '!'], ['Digit2', '2', '2', '@'], ['Digit3', '3', '3', '#'],
-   ['Digit4', '4', '4', '$'], ['Digit5', '5', '5', '%'], ['Digit6', '6', '6', '^'], ['Digit7', '7', '7', '&'],
-   ['Digit8', '8', '8', '*'], ['Digit9', '9', '9', '('], ['Digit0', '0', '0', ')'], ['Minus', '-', '-', '_'],
-   ['Equal', '=', '=', '+'], ['Backspace', 'Backspace', null, null, 2]],
-  [['Tab', 'Tab', null, null, 1.5], ...'QWERTYUIOP'.split('').map(c => [`Key${c}`, c, c.toLowerCase(), c]),
-   ['BracketLeft', '[', '[', '{'], ['BracketRight', ']', ']', '}'], ['Backslash', '\\', '\\', '|', 1.5]],
-  [['CapsLock', 'Caps', null, null, 1.75], ...'ASDFGHJKL'.split('').map(c => [`Key${c}`, c, c.toLowerCase(), c]),
-   ['Semicolon', ';', ';', ':'], ['Quote', "'", "'", '"'], ['Enter', 'Enter', null, null, 2.25]],
-  [['ShiftLeft', 'Shift', null, null, 2.25], ...'ZXCVBNM'.split('').map(c => [`Key${c}`, c, c.toLowerCase(), c]),
-   ['Comma', ',', ',', '<'], ['Period', '.', '.', '>'], ['Slash', '/', '/', '?'], ['ShiftRight', 'Shift', null, null, 2.75]],
-];
-
-function bottomRow() {
-  const os = platformInfo ? platformInfo.os : 'windows';
-  const [ctrl, meta, alt] = os === 'macos' ? ['⌃ control', '⌘ command', '⌥ option']
-    : os === 'linux' ? ['Ctrl', 'Super', 'Alt'] : ['Ctrl', 'Win', 'Alt'];
-  const left = os === 'macos' ? [ctrl, alt, meta] : [ctrl, meta, alt];
-  const right = os === 'macos' ? [meta, alt] : [os === 'windows' ? 'AltGr' : 'Alt', ctrl];
-  return [
-    ...left.map((l, i) => [`ModL${i}`, l, null, null, 1.25]),
-    ['Space', 'Space', ' ', ' ', 15 - 1.25 * (left.length + right.length)],
-    ...right.map((l, i) => [`ModR${i}`, l, null, null, 1.25]),
-  ];
-}
-
 let layoutState = { keyboardId: null, data: null, layer: 'normal', selected: null };
-
-function keyOutput(code, layer) {
-  const mapping = layoutState.data && layoutState.data.keys[code];
-  if (!mapping) return null;
-  return layer === 'shift' ? mapping.shifted : mapping.unshifted;
-}
 
 function renderLayoutKeyboard() {
   const container = document.getElementById('layout-keyboard');
   if (!container) return;
-  const layer = layoutState.layer;
-
-  container.innerHTML = [...LAYOUT_ROWS, bottomRow()].map(row => `
-    <div class="layout-row">
-      ${row.map(([code, label, normal, shifted, units = 1]) => {
-        const style = `flex-grow:${units}`;
-        if (normal === null) {
-          return `<div class="layout-key function" style="${style}" data-code="${code}"><span class="key-label">${escapeHtml(label)}</span></div>`;
-        }
-        const out = keyOutput(code, layer);
-        const plain = layer === 'shift' ? shifted : normal;
-        const mapped = out !== null && out !== undefined && out !== plain;
-        const shown = out === null || out === undefined ? '' : out;
-        const selected = layoutState.selected === code ? ' selected' : '';
-        return `<button class="layout-key${mapped ? ' mapped' : ''}${selected}" style="${style}" data-code="${code}" title="${escapeHtml(label)}">
-          <span class="key-label">${code === 'Space' ? '' : escapeHtml(label)}</span>
-          <span class="key-output">${escapeHtml(shown.trim() === '' && code !== 'Space' ? '' : shown)}</span>
-        </button>`;
-      }).join('')}
-    </div>
-  `).join('');
-
+  container.innerHTML = keyboardHtml(layoutState.data, {
+    os: platformInfo ? platformInfo.os : 'windows',
+    layer: layoutState.layer,
+    selected: layoutState.selected,
+  });
   container.querySelectorAll('button.layout-key').forEach(key => {
     key.addEventListener('click', () => {
       layoutState.selected = key.dataset.code;
@@ -2674,22 +2619,18 @@ function renderLayoutKeyboard() {
   });
 }
 
-function codepoints(text) {
-  return Array.from(text).map(ch => 'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
-}
-
 function renderLayoutDetails() {
   const pane = document.getElementById('layout-details');
   if (!pane) return;
   const code = layoutState.selected;
-  const def = [...LAYOUT_ROWS, bottomRow()].flat().find(k => k[0] === code);
+  const def = allKeys(platformInfo ? platformInfo.os : 'windows').find(k => k[0] === code);
   if (!def) {
     pane.innerHTML = '';
     return;
   }
   const label = code === 'Space' ? 'Space' : def[1];
-  const normal = keyOutput(code, 'normal') || '';
-  const shifted = keyOutput(code, 'shift') || '';
+  const normal = keyOutput(layoutState.data, code, 'normal') || '';
+  const shifted = keyOutput(layoutState.data, code, 'shift') || '';
   const current = layoutState.layer === 'shift' ? shifted : normal;
   const describe = (text) => text ? `${escapeHtml(text)} <span class="codepoint">${codepoints(text)}</span>` : '<span class="kb-muted">nothing</span>';
 
