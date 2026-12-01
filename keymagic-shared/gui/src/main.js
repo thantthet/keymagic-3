@@ -3,6 +3,25 @@ const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
 import { escapeHtml, jsArg } from './js/html.js';
 
+// Tag the page with the platform before first paint so the platform styles
+// (title bar, sidebar material, fonts) apply straight away. loadPlatformInfo()
+// corrects it if the guess was wrong.
+function setPlatformClass(os) {
+  const root = document.documentElement;
+  root.classList.remove('platform-macos', 'platform-windows', 'platform-linux');
+  root.classList.add(`platform-${os}`);
+}
+setPlatformClass(/Mac/i.test(navigator.userAgent) ? 'macos'
+  : /Windows/i.test(navigator.userAgent) ? 'windows' : 'linux');
+
+function setupTitleBar() {
+  const { getCurrentWindow } = window.__TAURI__.window;
+  const appWindow = getCurrentWindow();
+  document.getElementById('titlebar-minimize')?.addEventListener('click', () => appWindow.minimize());
+  document.getElementById('titlebar-maximize')?.addEventListener('click', () => appWindow.toggleMaximize());
+  document.getElementById('titlebar-close')?.addEventListener('click', () => appWindow.close());
+}
+
 // State management
 let keyboards = [];
 let activeKeyboardId = null;
@@ -114,179 +133,249 @@ async function loadKeyboards() {
   }
 }
 
-function renderKeyboardList() {
-  keyboardList.innerHTML = '';
-  
-  // Sort keyboards by name (case-insensitive)
-  const sortedKeyboards = [...keyboards].sort((a, b) => 
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-  );
-  
-  sortedKeyboards.forEach(keyboard => {
-    const card = createKeyboardCard(keyboard);
-    keyboardList.appendChild(card);
-  });
-  
-  if (keyboards.length === 0) {
-    keyboardList.innerHTML = `
-      <div style="text-align: center; padding: 40px; color: var(--text-secondary);">
-        <p>No keyboards installed</p>
-        <p style="margin-top: 10px;">Click "Add Keyboard" to install a keyboard layout</p>
-      </div>
-    `;
+const ICON_CIRCLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
+const ICON_CHECK_CIRCLE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5zm4.28 7.53a.75.75 0 0 0-1.06-1.06l-4.47 4.47-1.97-1.97a.75.75 0 1 0-1.06 1.06l2.5 2.5a.75.75 0 0 0 1.06 0l5-5z"/></svg>';
+const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+const ICON_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+
+// Keyboards without an icon get a coloured tile with their first letter.
+const KEYBOARD_COLORS = ['#C2410C', '#0E7490', '#15803D', '#7C3AED', '#B91C1C', '#0369A1', '#A16207', '#BE185D'];
+
+function colorForName(name) {
+  let hash = 0;
+  for (const ch of name) {
+    hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
   }
+  return KEYBOARD_COLORS[hash % KEYBOARD_COLORS.length];
 }
 
-function createKeyboardCard(keyboard) {
+function keyboardIconHtml(keyboard, large = false) {
+  const cls = `kb-icon${large ? ' large' : ''}`;
+  if (keyboard.icon_data) {
+    return `<div class="${cls}">${createIconElement(keyboard.icon_data)}</div>`;
+  }
+  const first = Array.from(keyboard.name.trim())[0] || '?';
+  return `<div class="${cls} lettered" style="background:${colorForName(keyboard.name)}" aria-hidden="true">${escapeHtml(first.toUpperCase())}</div>`;
+}
+
+// Split a display hotkey into key caps. Windows and Linux use "Ctrl+Shift+Z";
+// macOS uses symbols separated by thin spaces ("⌃ ⇧ Z").
+function hotkeyParts(display) {
+  if (!display) return [];
+  const parts = [];
+  for (const chunk of display.split(/[+\s]+/)) {
+    let rest = chunk;
+    while (rest.length > 1 && /^[⌃⌥⇧⌘]/.test(rest)) {
+      parts.push(rest[0]);
+      rest = rest.slice(1);
+    }
+    if (rest) parts.push(rest);
+  }
+  return parts;
+}
+
+function keycapsHtml(display) {
+  const parts = hotkeyParts(display);
+  if (!parts.length) return '';
+  return `<span class="keycaps">${parts.map(k => `<span class="keycap">${escapeHtml(k)}</span>`).join('')}</span>`;
+}
+
+// The hotkey that actually applies: the user's own, else the keyboard's default.
+function effectiveHotkey(keyboard) {
+  if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
+    if (keyboard.hotkey === '') return { display: '', isDefault: false };
+    return { display: keyboard.display_hotkey || formatHotkeyForDisplay(keyboard.hotkey), isDefault: false };
+  }
+  if (keyboard.default_hotkey) {
+    return {
+      display: keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey),
+      isDefault: true,
+    };
+  }
+  return { display: '', isDefault: false };
+}
+
+function sortedKeyboards() {
+  return [...keyboards].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+}
+
+function renderKeyboardList() {
+  const list = sortedKeyboards();
+
+  // Keep a selection: the previous one if it still exists, else the keyboard in use.
+  if (!list.some(k => k.id === selectedKeyboardId)) {
+    const fallback = list.find(k => k.id === activeKeyboardId) || list[0];
+    selectedKeyboardId = fallback ? fallback.id : null;
+  }
+
+  const count = document.getElementById('keyboard-count');
+  if (count) {
+    count.textContent = list.length === 1 ? '1 installed' : `${list.length} installed`;
+  }
+
+  keyboardList.textContent = '';
+  if (list.length === 0) {
+    keyboardList.innerHTML = `
+      <div class="kb-empty">
+        <p>No keyboards yet</p>
+        <p>Click Add to install a keyboard (.km2) file.</p>
+      </div>
+    `;
+  } else {
+    for (const keyboard of list) {
+      keyboardList.appendChild(createKeyboardRow(keyboard));
+    }
+  }
+
+  renderKeyboardDetail();
+}
+
+function createKeyboardRow(keyboard) {
   const isActive = keyboard.id === activeKeyboardId;
+  const isEnabled = keyboard.enabled !== false;
   const isSelected = keyboard.id === selectedKeyboardId;
   const isRecentlyAdded = recentlyAddedKeyboardIds.has(keyboard.id);
-  
-  const card = document.createElement('div');
-  const isEnabled = keyboard.enabled !== false;
-  card.className = `keyboard-card ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${!isEnabled ? 'disabled' : ''}`;
-  card.dataset.keyboardId = keyboard.id;
-  
-  card.innerHTML = `
-    <div class="keyboard-header">
-      <div class="keyboard-icon">
-        ${keyboard.icon_data ? createIconElement(keyboard.icon_data) : 
-          keyboard.color ? createColoredIcon(keyboard.color, keyboard.name) : 
-          createDefaultIcon()}
-      </div>
-      <div class="keyboard-info">
-        <div class="keyboard-name">
-          ${escapeHtml(keyboard.name)}
-          ${isRecentlyAdded ? '<span class="keyboard-badge-new">Just Added</span>' : ''}
-        </div>
-        <div class="keyboard-description">${escapeHtml(keyboard.description || 'No description')}</div>
-      </div>
+  const hotkey = effectiveHotkey(keyboard);
+
+  const row = document.createElement('div');
+  row.className = `kb-row${isSelected ? ' selected' : ''}${isEnabled ? '' : ' disabled'}`;
+  row.setAttribute('role', 'listitem');
+  row.setAttribute('aria-current', isSelected ? 'true' : 'false');
+  row.tabIndex = isSelected ? 0 : -1;
+  row.dataset.keyboardId = keyboard.id;
+
+  const trailing = !isEnabled
+    ? '<span class="kb-off">Off</span>'
+    : isActive
+      ? `<button class="kb-radio checked" aria-label="In use" title="In use">${ICON_CHECK_CIRCLE}</button>`
+      : `<button class="kb-radio" aria-label="Use ${escapeHtml(keyboard.name)}" title="Use this keyboard">${ICON_CIRCLE}</button>`;
+
+  row.innerHTML = `
+    ${keyboardIconHtml(keyboard)}
+    <div class="kb-row-text">
+      <div class="kb-row-name">${escapeHtml(keyboard.name)}${isRecentlyAdded ? '<span class="keyboard-badge-new">New</span>' : ''}</div>
+      <div class="kb-row-desc">${escapeHtml(keyboard.description || keyboard.filename || '')}</div>
     </div>
-    <div class="keyboard-meta">
-      <span class="keyboard-status ${isActive ? 'active' : ''} ${!isEnabled ? 'disabled-status' : ''}">
-        ${!isEnabled ? 'Disabled' : isActive ? 'Active' : 'Inactive'}
-      </span>
-      ${(() => {
-        // Determine what hotkey to display
-        let displayHotkey = '';
-        let displayClass = 'keyboard-hotkey clickable';
-        let displayTitle = 'Click to configure hotkey';
-        
-        if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
-          // Custom hotkey is explicitly set (could be empty string)
-          if (keyboard.hotkey === '') {
-            displayHotkey = 'No hotkey';
-            displayClass += ' add-hotkey';
-          } else {
-            // Use pre-normalized display hotkey if available, otherwise fall back to formatting
-            displayHotkey = keyboard.display_hotkey || formatHotkeyForDisplay(keyboard.hotkey);
-          }
-        } else if (keyboard.default_hotkey) {
-          // No custom hotkey, use default
-          // Use pre-normalized default display hotkey if available, otherwise fall back to formatting
-          displayHotkey = keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey);
-          displayTitle = 'Default hotkey - Click to configure';
-        } else {
-          // No custom hotkey and no default
-          displayHotkey = 'No hotkey';
-          displayClass += ' add-hotkey';
-        }
-        
-        return `<span class="${displayClass}" onclick="configureHotkey(${jsArg(keyboard.id)})" title="${displayTitle}">${escapeHtml(displayHotkey)}</span>`;
-      })()}
-    </div>
-    <div class="keyboard-actions">
-      ${!isEnabled ?
-        `<button class="btn btn-primary" onclick="toggleKeyboardEnabled(${jsArg(keyboard.id)}, true)">Enable</button>` :
-        !isActive ?
-          `<button class="btn btn-primary" onclick="activateKeyboard(${jsArg(keyboard.id)})">Activate</button>` :
-          `<button class="btn btn-disabled" disabled>Active</button>`
-      }
-      <button class="btn-icon" onclick="viewKeyboardLayout(${jsArg(keyboard.id)})" title="View Layout" aria-label="View Layout">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
-          <path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/>
-          <path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/>
-          <path d="M7 16h10"/>
-        </svg>
-      </button>
-      ${isEnabled && !isActive ?
-        `<button class="btn-icon" onclick="toggleKeyboardEnabled(${jsArg(keyboard.id)}, false)" title="Disable" aria-label="Disable">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 2v10"/>
-            <path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
-          </svg>
-        </button>` :
-        ''
-      }
-      <button class="btn-icon btn-icon--danger" onclick="removeKeyboard(${jsArg(keyboard.id)})" title="Remove" aria-label="Remove">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 6h18"/>
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
-          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-          <line x1="10" y1="11" x2="10" y2="17"/>
-          <line x1="14" y1="11" x2="14" y2="17"/>
-        </svg>
-      </button>
-    </div>
+    ${keycapsHtml(hotkey.display)}
+    ${trailing}
   `;
-  
-  card.addEventListener('click', (e) => {
-    if (!e.target.closest('button')) {
-      selectKeyboard(keyboard.id);
+
+  row.addEventListener('click', (e) => {
+    if (e.target.closest('.kb-radio')) {
+      if (!isActive) activateKeyboard(keyboard.id);
+      return;
+    }
+    selectKeyboard(keyboard.id);
+  });
+
+  row.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('.kb-radio') && isEnabled && !isActive) {
+      activateKeyboard(keyboard.id);
     }
   });
-  
-  return card;
+
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const sibling = e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+      if (sibling && sibling.dataset.keyboardId) {
+        selectKeyboard(sibling.dataset.keyboardId, true);
+      }
+    } else if (e.key === 'Enter' && isEnabled && !isActive) {
+      e.preventDefault();
+      activateKeyboard(keyboard.id);
+    }
+  });
+
+  return row;
+}
+
+function renderKeyboardDetail() {
+  const pane = document.getElementById('keyboard-detail');
+  if (!pane) return;
+
+  const keyboard = keyboards.find(k => k.id === selectedKeyboardId);
+  if (!keyboard) {
+    pane.innerHTML = '<p class="kb-detail-empty">Add a keyboard to get started.</p>';
+    return;
+  }
+
+  const isActive = keyboard.id === activeKeyboardId;
+  const isEnabled = keyboard.enabled !== false;
+  const hotkey = effectiveHotkey(keyboard);
+  const id = jsArg(keyboard.id);
+
+  const status = !isEnabled
+    ? '<span class="kb-badge muted">Disabled</span>'
+    : isActive
+      ? `<span class="kb-badge">${ICON_CHECK} In use</span>`
+      : `<button class="btn btn-primary" onclick="activateKeyboard(${id})">Use this keyboard</button>`;
+
+  const hotkeyValue = hotkey.display
+    ? `${keycapsHtml(hotkey.display)}${hotkey.isDefault ? '<span class="kb-hint">Default</span>' : ''}`
+    : '<span class="kb-muted">None</span>';
+
+  const enableButton = !isEnabled
+    ? `<button class="btn btn-secondary" onclick="toggleKeyboardEnabled(${id}, true)">Enable</button>`
+    : isActive
+      ? ''
+      : `<button class="btn btn-secondary" onclick="toggleKeyboardEnabled(${id}, false)">Disable</button>`;
+
+  pane.innerHTML = `
+    <div class="kb-detail-header">
+      ${keyboardIconHtml(keyboard, true)}
+      <div class="kb-detail-title">
+        <h2>${escapeHtml(keyboard.name)}</h2>
+        ${keyboard.description ? `<p>${escapeHtml(keyboard.description)}</p>` : ''}
+      </div>
+      ${status}
+    </div>
+
+    <div class="kb-info">
+      <div class="kb-info-row">
+        <span class="kb-info-label">Hotkey</span>
+        <span class="kb-info-value">${hotkeyValue}</span>
+        <button class="kb-link" onclick="configureHotkey(${id})">Change</button>
+      </div>
+      <div class="kb-info-row">
+        <span class="kb-info-label">Layout</span>
+        <span class="kb-info-value">
+          <button class="kb-link" onclick="viewKeyboardLayout(${id})">Show layout ${ICON_CHEVRON}</button>
+        </span>
+      </div>
+      <div class="kb-info-row">
+        <span class="kb-info-label">File</span>
+        <span class="kb-info-value mono">${escapeHtml(keyboard.filename || '')}</span>
+      </div>
+    </div>
+
+    <div class="kb-detail-footer">
+      ${enableButton}
+      <span class="spacer"></span>
+      <button class="btn btn-text danger" onclick="removeKeyboard(${id})">Remove keyboard…</button>
+    </div>
+  `;
 }
 
 function createIconElement(iconData) {
   // Handle both base64 string and raw bytes
   let base64;
   if (typeof iconData === 'string') {
-    // Already base64 encoded
     base64 = iconData;
   } else {
-    // Convert raw bytes to base64
     base64 = btoa(String.fromCharCode(...new Uint8Array(iconData)));
   }
-  return `<img src="data:image/bmp;base64,${escapeHtml(base64)}" alt="Keyboard icon" style="width: 100%; height: 100%; object-fit: contain;">`;
+  return `<img src="data:image/bmp;base64,${escapeHtml(base64)}" alt="">`;
 }
 
-function createDefaultIcon() {
-  return `
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/>
-    </svg>
-  `;
-}
-
-function createColoredIcon(color, name) {
-  // Get the first letter of the name (or first character)
-  const firstChar = name.charAt(0).toUpperCase();
-  
-  return `
-    <div style="
-      width: 100%;
-      height: 100%;
-      background-color: ${escapeHtml(color)};
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: white;
-      font-size: 20px;
-      font-weight: bold;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    ">
-      ${escapeHtml(firstChar)}
-    </div>
-  `;
-}
-
-function selectKeyboard(keyboardId) {
+function selectKeyboard(keyboardId, focus = false) {
   selectedKeyboardId = keyboardId;
   renderKeyboardList();
+  if (focus) {
+    keyboardList.querySelector(`[data-keyboard-id="${CSS.escape(keyboardId)}"]`)?.focus();
+  }
 }
 
 window.activateKeyboard = async function(keyboardId) {
@@ -1555,6 +1644,9 @@ async function loadPlatformInfo() {
   try {
     platformInfo = await invoke('get_platform_info');
     console.log('Platform info:', platformInfo);
+    if (['macos', 'windows', 'linux'].includes(platformInfo.os)) {
+      setPlatformClass(platformInfo.os);
+    }
     
     // Update UI based on platform
     updatePlatformSpecificUI();
@@ -1941,6 +2033,7 @@ async function init() {
   
   // Set up event listeners
   setupEventListeners();
+  setupTitleBar();
   
   // Initialize settings tabs
   initSettingsTabs();
