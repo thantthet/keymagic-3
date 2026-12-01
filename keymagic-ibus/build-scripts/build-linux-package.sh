@@ -230,8 +230,14 @@ if [ "$PACKAGE_FORMAT" = "all" ] || [ "$PACKAGE_FORMAT" = "deb" ]; then
         chmod 755 "$PKG_DIR/DEBIAN/"* 2>/dev/null || true
     fi
     
+    # Install files as root and not writable by group or others, whatever
+    # the build user's uid and umask are (dpkg-deb otherwise records them)
+    find "$PKG_DIR" -type d -exec chmod 755 {} +
+    find "$PKG_DIR" -type f -exec chmod go-w {} +
+    chmod 644 "$PKG_DIR/DEBIAN/control"
+
     # Build package
-    dpkg-deb --build "$PKG_DIR"
+    dpkg-deb --root-owner-group --build "$PKG_DIR"
     echo -e "${GREEN}✓ Debian package created: ${PKG_DIR}.deb${NC}"
 fi
 
