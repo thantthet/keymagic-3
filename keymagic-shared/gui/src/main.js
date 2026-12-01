@@ -2909,7 +2909,7 @@ async function setupGuideContent() {
     return {
       status: '',
       steps: guideStep(1, 'Add KeyMagic as an input source',
-          'In Settings › Keyboard › Input Sources, click <strong>+</strong>, open <em>Other</em> (or ⋮), search for “KeyMagic” and add <em>KeyMagic 3</em>. If it isn\'t listed, restart IBus from Settings here, or log out and back in.')
+          'In Settings › Keyboard › Input Sources, click <strong>+ Add Input Source</strong>, then ⋮ › <em>Other</em>. Search for “KeyMagic”, pick <em>Other (KeyMagic 3)</em> and click <em>Add</em>. If it isn\'t listed, restart IBus from Settings here, or log out and back in.')
         + guideStep(2, 'Switch to KeyMagic',
           `Press ${kbd('Super', 'Space')}, or click the input indicator in the top bar and choose <em>Other (KeyMagic 3)</em>.`)
         + chooseKeyboard,
