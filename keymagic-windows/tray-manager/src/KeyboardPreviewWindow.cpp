@@ -718,6 +718,9 @@ void KeyboardPreviewWindow::OnPaint(HDC hdc) {
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
     Gdiplus::Bitmap buffer(width, height, PixelFormat32bppARGB);
+    // Font sizes are in points and m_scale already includes the monitor DPI,
+    // so measure points at 96 DPI or the text would be scaled twice.
+    buffer.SetResolution(96.0f, 96.0f);
     Gdiplus::Graphics graphics(&buffer);
 
     // The buffer is painted opaque first, so ClearType can be used
