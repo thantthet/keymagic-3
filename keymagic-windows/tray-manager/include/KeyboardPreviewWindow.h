@@ -138,6 +138,9 @@ private:
     bool m_showShift = false;
 
     bool m_darkMode = false;
+    // Windows 11 with transparency effects on: the preview sits on acrylic
+    // and paints translucent keycaps over it
+    bool m_acrylic = false;
     PreviewTheme m_theme;
 
     // Tracking for smart auto-hide

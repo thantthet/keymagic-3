@@ -125,6 +125,40 @@ void KeyboardPreviewWindow::ApplyTheme() {
             Gdiplus::Color(255, 10, 104, 216),
         };
     }
+
+    // Acrylic on Windows 11 (rounded corners to match), and only with the
+    // user's "Transparency effects" setting on.
+    DWORD build = 0;
+    wchar_t buildText[16] = {};
+    DWORD buildSize = sizeof(buildText);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+                     L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, buildText, &buildSize) == ERROR_SUCCESS) {
+        build = static_cast<DWORD>(_wtoi(buildText));
+    }
+    DWORD transparency = 1;
+    size = sizeof(transparency);
+    RegGetValueW(HKEY_CURRENT_USER,
+                 L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &transparency, &size);
+    m_acrylic = build >= 22000 && transparency != 0 &&
+                GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute") != nullptr;
+
+    // On acrylic the background is left clear and the keys are tinted layers,
+    // like WinUI's control fills, so the material shows through them.
+    if (m_acrylic) {
+        m_theme.background = Gdiplus::Color(0, 0, 0, 0);
+        if (m_darkMode) {
+            m_theme.keycap = Gdiplus::Color(30, 255, 255, 255);
+            m_theme.keycapUnmapped = Gdiplus::Color(12, 255, 255, 255);
+            m_theme.modifier = Gdiplus::Color(8, 255, 255, 255);
+            m_theme.border = Gdiplus::Color(28, 255, 255, 255);
+        } else {
+            m_theme.keycap = Gdiplus::Color(200, 255, 255, 255);
+            m_theme.keycapUnmapped = Gdiplus::Color(110, 255, 255, 255);
+            m_theme.modifier = Gdiplus::Color(80, 255, 255, 255);
+            m_theme.border = Gdiplus::Color(28, 0, 0, 0);
+        }
+    }
 }
 
 // Rounded corners and the system border on Windows 11, and a dark frame in
@@ -138,6 +172,31 @@ void KeyboardPreviewWindow::ApplyWindowStyle() {
     DwmSetWindowAttribute(m_hWnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &corner, sizeof(corner));
     BOOL dark = m_darkMode ? TRUE : FALSE;
     DwmSetWindowAttribute(m_hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE_, &dark, sizeof(dark));
+
+    // Acrylic behind the whole client area; pixels the preview leaves clear
+    // show the blurred desktop. The DWM system backdrops (DWMWA_SYSTEMBACKDROP_TYPE)
+    // draw a flat colour for windows that aren't active, and the preview never
+    // takes focus, so this uses the accent policy that the shell's own flyouts
+    // use. SetWindowCompositionAttribute is undocumented; ApplyTheme only picks
+    // acrylic when it exists, otherwise the preview keeps its solid look.
+    MARGINS margins = m_acrylic ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
+    DwmExtendFrameIntoClientArea(m_hWnd, &margins);
+
+    struct ACCENT_POLICY { int AccentState; DWORD AccentFlags; DWORD GradientColor; DWORD AnimationId; };
+    struct WINDOWCOMPOSITIONATTRIBDATA { DWORD Attrib; PVOID pvData; SIZE_T cbData; };
+    using SetWindowCompositionAttributeFn = BOOL(WINAPI*)(HWND, WINDOWCOMPOSITIONATTRIBDATA*);
+    const int ACCENT_DISABLED = 0;
+    const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+    const DWORD WCA_ACCENT_POLICY = 19;
+    static const auto setCompositionAttribute = reinterpret_cast<SetWindowCompositionAttributeFn>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
+    if (setCompositionAttribute) {
+        // Tint is AABBGGRR: the theme's window colour at ~70%
+        ACCENT_POLICY policy = {m_acrylic ? ACCENT_ENABLE_ACRYLICBLURBEHIND : ACCENT_DISABLED, 2,
+                                m_darkMode ? 0xB0202020u : 0xB0F3F3F3u, 0};
+        WINDOWCOMPOSITIONATTRIBDATA data = {WCA_ACCENT_POLICY, &policy, sizeof(policy)};
+        setCompositionAttribute(m_hWnd, &data);
+    }
 }
 
 bool KeyboardPreviewWindow::Initialize(HINSTANCE hInstance) {
@@ -711,6 +770,7 @@ LRESULT KeyboardPreviewWindow::HandleMessage(HWND hWnd, UINT message, WPARAM wPa
             
         case WM_ERASEBKGND:
             return 1; // We'll handle background in WM_PAINT
+
     }
     
     return DefWindowProc(hWnd, message, wParam, lParam);
@@ -722,18 +782,42 @@ void KeyboardPreviewWindow::OnPaint(HDC hdc) {
     GetClientRect(m_hWnd, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    Gdiplus::Bitmap buffer(width, height, PixelFormat32bppARGB);
+    if (width <= 0 || height <= 0) return;
+
+    // The back buffer is a premultiplied 32-bit DIB copied to the window with
+    // BitBlt, so its alpha reaches DWM: on acrylic, clear pixels show the
+    // backdrop.
+    BITMAPINFO bmi = {};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = width;
+    bmi.bmiHeader.biHeight = -height;  // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HDC memDC = CreateCompatibleDC(hdc);
+    HBITMAP dib = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!memDC || !dib) {
+        if (dib) DeleteObject(dib);
+        if (memDC) DeleteDC(memDC);
+        return;
+    }
+    HGDIOBJ oldBitmap = SelectObject(memDC, dib);
+
+    {
+    Gdiplus::Bitmap buffer(width, height, width * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
     // Font sizes are in points and m_scale already includes the monitor DPI,
     // so measure points at 96 DPI or the text would be scaled twice.
     buffer.SetResolution(96.0f, 96.0f);
     Gdiplus::Graphics graphics(&buffer);
 
-    // The buffer is painted opaque first, so ClearType can be used
-    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+    // ClearType needs an opaque background; over acrylic use greyscale
+    // antialiasing, which keeps correct alpha.
+    graphics.SetTextRenderingHint(m_acrylic ? Gdiplus::TextRenderingHintAntiAliasGridFit
+                                            : Gdiplus::TextRenderingHintClearTypeGridFit);
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
 
-    Gdiplus::SolidBrush backgroundBrush(m_theme.background);
-    graphics.FillRectangle(&backgroundBrush, 0, 0, width, height);
+    graphics.Clear(m_theme.background);
 
     // Header: keyboard name on the left, the layer hint on the right
     const float margin = static_cast<float>(Scale(BASE_MARGIN) + m_keyboardXOffset);
@@ -761,9 +845,12 @@ void KeyboardPreviewWindow::OnPaint(HDC hdc) {
     graphics.DrawString(hint, -1, &hintFont, headerRect, &hintFormat, &hintBrush);
 
     DrawKeyboard(graphics);
+    }
 
-    Gdiplus::Graphics screen(hdc);
-    screen.DrawImage(&buffer, 0, 0, width, height);
+    BitBlt(hdc, 0, 0, width, height, memDC, 0, 0, SRCCOPY);
+    SelectObject(memDC, oldBitmap);
+    DeleteObject(dib);
+    DeleteDC(memDC);
 }
 
 void KeyboardPreviewWindow::DrawKeyboard(Gdiplus::Graphics& graphics) {
