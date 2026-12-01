@@ -970,6 +970,18 @@ pub fn tryout_start(
     Ok(())
 }
 
+/// Start Try it with a .kms script compiled in memory, so a keyboard can be
+/// tried while it is being written, without installing it.
+#[tauri::command]
+pub fn tryout_start_kms(tryout: State<TryoutState>, file_path: String) -> Result<(), String> {
+    let layout = kms2km2::compile_kms_file(std::path::Path::new(&file_path))
+        .map_err(|e| e.to_string())?;
+    let engine = keymagic_core::KeyMagicEngine::new(layout)
+        .map_err(|e| format!("Failed to create engine: {}", e))?;
+    *tryout.0.lock().map_err(|e| e.to_string())? = Some(engine);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn tryout_reset(tryout: State<TryoutState>) -> Result<(), String> {
     if let Some(engine) = tryout.0.lock().map_err(|e| e.to_string())?.as_mut() {
@@ -1038,4 +1050,191 @@ pub fn tryout_key(
         ActionType::BackspaceDeleteAndInsert(n, text) => (n, text),
     };
     Ok(TryoutResult { processed: true, delete_count, insert })
+}
+
+
+// ------------------------------------------------------------------
+// Create Keyboard: compile a .kms script and report what it contains
+// ------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct KmsDiagnostic {
+    pub message: String,
+    /// 1-based line in the script, when the compiler knows it
+    pub line: Option<usize>,
+    /// A few lines around the problem: (line number, text)
+    pub excerpt: Vec<(usize, String)>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KmsOptions {
+    pub track_caps: bool,
+    pub smart_backspace: bool,
+    pub eat_unused_keys: bool,
+    pub us_layout_based: bool,
+    pub ctrl_alt_as_altgr: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KmsPreview {
+    pub ok: bool,
+    pub error: Option<KmsDiagnostic>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub font: Option<String>,
+    pub hotkey: Option<String>,
+    pub icon_base64: Option<String>,
+    pub options: Option<KmsOptions>,
+    pub rules: usize,
+    pub variables: usize,
+    pub states: usize,
+}
+
+/// Compile a .kms file without writing anything and describe the result.
+#[tauri::command]
+pub fn compile_kms_preview(file_path: String) -> Result<KmsPreview, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use keymagic_core::types::km2::BinaryFormatElement;
+    use keymagic_core::types::errors::KmsError;
+
+    let path = PathBuf::from(&file_path);
+    let source = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Couldn't read {}: {}", file_path, e))?;
+
+    match kms2km2::compile_kms_file(&path) {
+        Ok(km2) => {
+            let metadata = km2.metadata();
+            let opts = km2.header.layout_options;
+            let mut states = std::collections::HashSet::new();
+            for rule in &km2.rules {
+                for element in rule.lhs.iter().chain(rule.rhs.iter()) {
+                    if let BinaryFormatElement::Switch(id) = element {
+                        states.insert(*id);
+                    }
+                }
+            }
+            Ok(KmsPreview {
+                ok: true,
+                error: None,
+                name: metadata.name(),
+                description: metadata.description(),
+                font: metadata.font_family(),
+                hotkey: metadata.hotkey(),
+                icon_base64: metadata.icon().map(|data| STANDARD.encode(data)),
+                options: Some(KmsOptions {
+                    track_caps: opts.track_caps != 0,
+                    smart_backspace: opts.auto_bksp != 0,
+                    eat_unused_keys: opts.eat != 0,
+                    us_layout_based: opts.pos_based != 0,
+                    ctrl_alt_as_altgr: opts.right_alt != 0,
+                }),
+                rules: km2.rules.len(),
+                variables: km2.strings.len(),
+                states: states.len(),
+            })
+        }
+        Err(error) => {
+            // Some errors (a missing icon file, say) report line 0.
+            let line = match &error {
+                KmsError::Parse { line, .. } if *line > 0 => Some(*line),
+                _ => None,
+            };
+            let message = match &error {
+                KmsError::Parse { message, .. } => message.clone(),
+                other => other.to_string(),
+            };
+            let excerpt = line
+                .map(|line| {
+                    let lines: Vec<&str> = source.lines().collect();
+                    let first = line.saturating_sub(2).max(1);
+                    let last = (line + 1).min(lines.len());
+                    (first..=last)
+                        .filter_map(|n| lines.get(n - 1).map(|text| (n, text.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(KmsPreview {
+                ok: false,
+                error: Some(KmsDiagnostic { message, line, excerpt }),
+                name: None,
+                description: None,
+                font: None,
+                hotkey: None,
+                icon_base64: None,
+                options: None,
+                rules: 0,
+                variables: 0,
+                states: 0,
+            })
+        }
+    }
+}
+
+/// Last-modified time of a file in milliseconds, so the page can recompile
+/// when the script is saved in another editor.
+#[tauri::command]
+pub fn file_modified_ms(file_path: String) -> Result<u64, String> {
+    let modified = std::fs::metadata(&file_path)
+        .and_then(|m| m.modified())
+        .map_err(|e| e.to_string())?;
+    Ok(modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0))
+}
+
+/// Compile a .kms file and install it. When `replace_id` names a keyboard
+/// installed from this script before, that keyboard is updated in place.
+#[tauri::command]
+pub fn install_kms(
+    state: State<AppState>,
+    file_path: String,
+    replace_id: Option<String>,
+) -> Result<KeyboardInfo, String> {
+    let input = PathBuf::from(&file_path);
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("keyboard")
+        .to_string();
+    let temp_dir = std::env::temp_dir().join("keymagic-create");
+    std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    let compiled = temp_dir.join(format!("{}.km2", stem));
+    kms2km2::convert_kms_to_km2(&input, &compiled).map_err(|e| e.to_string())?;
+
+    let result = match replace_id.filter(|id| state.get_keyboard(id).is_some()) {
+        Some(id) => state.replace_keyboard_file(&id, &compiled),
+        None => state.import_keyboard(&compiled),
+    }
+    .map_err(|e| e.to_string());
+
+    let _ = std::fs::remove_file(&compiled);
+    result
+}
+
+const KMS_TEMPLATE: &str = r#"/*
+@NAME = "My Keyboard"
+@DESCRIPTION = "Describe what this keyboard types"
+@FONTFAMILY = "Noto Sans Myanmar"
+@US_LAYOUT_BASED = "TRUE"
+@SMART_BACKSPACE = "TRUE"
+*/
+
+// Each rule maps what you type (left) to what appears (right).
+"k" => "က"
+"K" => "ခ"
+"g" => "ဂ"
+
+// Variables group characters. [*] matches any one of them and $1 refers
+// back to what it matched.
+$consonants = "ကခဂ"
+$consonants[*] + "a" => $1 + "ာ"
+
+// See the KMS format guide for states, virtual keys and more.
+"#;
+
+/// Write a starter .kms script to `file_path`.
+#[tauri::command]
+pub fn create_kms_template(file_path: String) -> Result<(), String> {
+    std::fs::write(&file_path, KMS_TEMPLATE).map_err(|e| e.to_string())
 }

@@ -355,7 +355,7 @@ function renderKeyboardDetail() {
   `;
 
   const field = document.getElementById('tryout-field');
-  if (field) setupTryoutField(field, keyboard);
+  if (field) setupTryoutField(field, keyboardTryoutSource(keyboard));
 }
 
 function createIconElement(iconData) {
@@ -2157,250 +2157,370 @@ async function showImportWizard() {
 // Converter Page Functions
 let selectedKmsFile = null;
 
-function initializeConverter() {
-  const fileInput = document.getElementById('kms-file-input');
-  const fileLabel = document.querySelector('.file-input-label');
-  const selectedFileInfo = document.getElementById('selected-file-info');
-  const validationResult = document.getElementById('validation-result');
-  const convertBtn = document.getElementById('convert-btn');
-  const convertAndImportBtn = document.getElementById('convert-and-import-btn');
-  const conversionResult = document.getElementById('conversion-result');
-  
-  if (!fileInput) return; // Converter page not loaded yet
-  
-  // Replace file input with button click to use dialog
-  fileLabel.addEventListener('click', async (e) => {
-    e.preventDefault();
-    
-    const { open } = window.__TAURI__.dialog;
-    
-    // Open file dialog
-    const selected = await open({
-      multiple: false,
-      filters: [{
-        name: 'KeyMagic Script',
-        extensions: ['kms']
-      }],
-      title: 'Select KMS File'
-    });
-    
-    if (!selected) {
-      resetConverterUI();
-      return;
-    }
-    
-    selectedKmsFile = selected;
-    const fileName = selected.split(/[\\/]/).pop(); // Get file name from path
-    
-    // Create a more refined file display
-    selectedFileInfo.innerHTML = `
-      <div class="selected-file-display">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" class="file-icon">
-          <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 0v12h8V8h-3a1 1 0 01-1-1V4H6zm5 0v2h2.586L11 3.414V4z" clip-rule="evenodd"/>
-        </svg>
-        <span class="file-name">${escapeHtml(fileName)}</span>
-        <button class="clear-file-btn" onclick="window.clearSelectedFile()">
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
-          </svg>
-        </button>
-      </div>
-    `;
-    selectedFileInfo.style.display = 'block';
-    
-    // Validate the KMS file
-    try {
-      const validationMsg = await invoke('validate_kms_file', { 
-        filePath: selected
-      });
-      
-      validationResult.innerHTML = `
-        <div class="validation-success">
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-          </svg>
-          ${escapeHtml(validationMsg).replace(/\n/g, '<br>')}
-        </div>
-      `;
-      validationResult.style.display = 'block';
-      
-      // Enable convert buttons
-      convertBtn.disabled = false;
-      convertAndImportBtn.disabled = false;
-    } catch (error) {
-      showValidationError(error.toString());
-      convertBtn.disabled = true;
-      convertAndImportBtn.disabled = true;
-    }
-  });
-  
-  convertBtn.addEventListener('click', async () => {
-    await convertKmsFile(false);
-  });
-  
-  convertAndImportBtn.addEventListener('click', async () => {
-    await convertKmsFile(true);
-  });
-  
-  function resetConverterUI() {
-    selectedKmsFile = null;
-    selectedFileInfo.textContent = '';
-    selectedFileInfo.style.display = 'none';
-    validationResult.style.display = 'none';
-    conversionResult.style.display = 'none';
-    convertBtn.disabled = true;
-    convertAndImportBtn.disabled = true;
-  }
-  
-  // Clear selected file function
-  window.clearSelectedFile = function() {
-    resetConverterUI();
-  }
-  
-  function showValidationError(error) {
-    validationResult.innerHTML = `
-      <div class="validation-error">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
-        </svg>
-        ${escapeHtml(error)}
-      </div>
-    `;
-    validationResult.style.display = 'block';
-  }
-}
+// ------------------------------------------------------------------
+// Create Keyboard: open a .kms script, compile it on every save, show
+// errors with the lines around them, and install or save the result.
+// ------------------------------------------------------------------
 
-async function convertKmsFile(shouldImport) {
-  if (!selectedKmsFile) return;
-  
-  const conversionResult = document.getElementById('conversion-result');
-  const convertBtn = document.getElementById('convert-btn');
-  const convertAndImportBtn = document.getElementById('convert-and-import-btn');
-  
-  // Disable buttons during conversion
-  convertBtn.disabled = true;
-  convertAndImportBtn.disabled = true;
-  
+const KMS_GUIDE_URL = 'https://github.com/thantthet/keymagic-3/blob/master/docs/KMS_FORMAT.md';
+const RECENT_KMS_KEY = 'recent_kms';
+const RECENT_KMS_MAX = 6;
+
+const ICON_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>';
+const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+const ICON_ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>';
+
+const createState = { path: null, preview: null, mtime: 0, compiledAt: null, watchTimer: null, recent: [] };
+
+const fileName = (path) => path.split(/[\\/]/).pop();
+
+// Recent scripts are page state, so they live in the web view's storage,
+// which persists on every platform.
+function loadRecentScripts() {
   try {
-    // Get file name from path
-    const fileName = selectedKmsFile.split(/[\\/]/).pop();
-    const outputFileName = fileName.replace('.kms', '.km2');
-    let outputPath;
-    
-    if (shouldImport) {
-      // For import, we'll use a temporary path
-      const { tempDir, join } = window.__TAURI__.path;
-      const tempDirPath = await tempDir();
-      outputPath = await join(tempDirPath, outputFileName);
-    } else {
-      // For save, let user choose location
-      outputPath = await saveFileDialog(outputFileName);
-      if (!outputPath) {
-        // User cancelled save dialog
-        convertBtn.disabled = false;
-        convertAndImportBtn.disabled = false;
-        return;
-      }
-    }
-    
-    // Convert the file
-    await invoke('convert_kms_file', {
-      inputPath: selectedKmsFile,
-      outputPath: outputPath
-    });
-    
-    // Show success message
-    if (shouldImport) {
-      // Import the converted keyboard
-      try {
-        // Check if this will be the first keyboard
-        const wasEmpty = keyboards.length === 0;
-        
-        const keyboard = await invoke('import_keyboard', { filePath: outputPath });
-        
-        // Mark this keyboard as recently added
-        recentlyAddedKeyboardIds.add(keyboard.id);
-        
-        // Auto-activate if it's the first keyboard
-        if (wasEmpty) {
-          try {
-            await invoke('set_active_keyboard', { keyboardId: keyboard.id });
-            showToast(`Activated first keyboard: ${keyboard.name}`, 'info');
-          } catch (error) {
-            console.error('Failed to auto-activate first keyboard:', error);
-          }
-        }
-        
-        // Switch to keyboards page
-        switchPage('keyboards');
-        
-        // Load keyboards to show the new one
-        await loadKeyboards();
-        await updateTrayMenu();
-        
-        showSuccess(`Keyboard "${keyboard.name}" has been imported successfully`);
-        
-        // Remove "just added" label after 60 seconds (1 minute)
-        setTimeout(() => {
-          recentlyAddedKeyboardIds.delete(keyboard.id);
-          renderKeyboardList();
-        }, 60000);
-        
-        // Re-enable buttons before returning
-        convertBtn.disabled = false;
-        convertAndImportBtn.disabled = false;
-        
-        return; // Don't show conversion result since we switched pages
-      } catch (importError) {
-        conversionResult.innerHTML = `
-          <div class="conversion-warning">
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-            </svg>
-            <div>
-              <strong>Conversion successful but import failed:</strong><br>
-              ${escapeHtml(importError)}
-            </div>
-          </div>
-        `;
-      }
-    } else {
-      conversionResult.innerHTML = `
-        <div class="conversion-success">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-          </svg>
-          <div>
-            <strong>Conversion successful!</strong><br>
-            File saved as: ${escapeHtml(outputFileName)}
-          </div>
-        </div>
-      `;
-    }
-    
-    conversionResult.style.display = 'block';
-    
+    createState.recent = JSON.parse(localStorage.getItem(RECENT_KMS_KEY) || '[]');
   } catch (error) {
-    conversionResult.innerHTML = `
-      <div class="conversion-error">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
-        </svg>
-        <div>
-          <strong>Conversion failed:</strong><br>
-          ${escapeHtml(error)}
-        </div>
-      </div>
-    `;
-    conversionResult.style.display = 'block';
-  } finally {
-    // Re-enable buttons
-    convertBtn.disabled = false;
-    convertAndImportBtn.disabled = false;
+    createState.recent = [];
   }
 }
 
-// Helper function for save file dialog
+function saveRecentScripts() {
+  try {
+    localStorage.setItem(RECENT_KMS_KEY, JSON.stringify(createState.recent));
+  } catch (error) {
+    console.error('Failed to save recent scripts:', error);
+  }
+}
+
+function recentEntry(path) {
+  return createState.recent.find(entry => entry.path === path);
+}
+
+function rememberScript(path, changes) {
+  const existing = recentEntry(path) || { path };
+  const entry = { ...existing, ...changes, time: Date.now() };
+  createState.recent = [entry, ...createState.recent.filter(e => e.path !== path)].slice(0, RECENT_KMS_MAX);
+  saveRecentScripts();
+  renderRecentScripts();
+}
+
+function relativeTime(ms) {
+  const seconds = Math.round((Date.now() - ms) / 1000);
+  if (seconds < 60) return 'just now';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+function renderRecentScripts() {
+  const section = document.getElementById('create-recent-section');
+  const list = document.getElementById('create-recent-list');
+  if (!section || !list) return;
+  const others = createState.recent.filter(e => e.path !== createState.path);
+  section.hidden = others.length === 0;
+  list.innerHTML = others.map(entry => {
+    const icon = entry.status === 'error' ? ICON_ERR : ICON_OK;
+    const folder = entry.path.slice(0, entry.path.length - fileName(entry.path).length);
+    return `
+      <button class="create-recent-row" data-path="${escapeHtml(entry.path)}">
+        <span class="create-recent-icon ${entry.status === 'error' ? 'error' : 'ok'}">${icon}</span>
+        <span class="create-recent-name">${escapeHtml(fileName(entry.path))}</span>
+        <span class="create-recent-path">${escapeHtml(folder)}</span>
+        <span class="create-recent-time">${escapeHtml(relativeTime(entry.time))}</span>
+      </button>
+    `;
+  }).join('');
+  list.querySelectorAll('.create-recent-row').forEach(row => {
+    row.addEventListener('click', () => openKmsScript(row.dataset.path));
+  });
+}
+
+async function chooseKmsScript() {
+  const { open } = window.__TAURI__.dialog;
+  const selected = await open({
+    multiple: false,
+    filters: [{ name: 'KeyMagic Script', extensions: ['kms'] }],
+    title: 'Open KeyMagic Script',
+  });
+  if (selected) await openKmsScript(selected);
+}
+
+async function openKmsScript(path) {
+  createState.path = path;
+  createState.preview = null;
+  createState.mtime = 0;
+  document.getElementById('create-empty').hidden = true;
+  document.getElementById('create-workspace').hidden = false;
+  document.getElementById('create-file-name').textContent = fileName(path);
+  document.getElementById('create-file-path').textContent = path;
+  await compileCurrentScript();
+  startScriptWatch();
+}
+
+function closeKmsScript() {
+  createState.path = null;
+  createState.preview = null;
+  stopScriptWatch();
+  document.getElementById('create-empty').hidden = false;
+  document.getElementById('create-workspace').hidden = true;
+  renderRecentScripts();
+}
+
+async function compileCurrentScript() {
+  const path = createState.path;
+  if (!path) return;
+  try {
+    createState.mtime = await invoke('file_modified_ms', { filePath: path });
+    createState.preview = await invoke('compile_kms_preview', { filePath: path });
+    createState.compiledAt = Date.now();
+    rememberScript(path, { status: createState.preview.ok ? 'ok' : 'error' });
+  } catch (error) {
+    // The file is gone or unreadable
+    createState.preview = { ok: false, error: { message: String(error), line: null, excerpt: [] } };
+    rememberScript(path, { status: 'error' });
+  }
+  renderCreateResults();
+}
+
+function startScriptWatch() {
+  stopScriptWatch();
+  createState.watchTimer = setInterval(async () => {
+    const page = document.getElementById('converter-page');
+    if (!createState.path || !page.classList.contains('active')) return;
+    try {
+      const mtime = await invoke('file_modified_ms', { filePath: createState.path });
+      if (mtime !== createState.mtime) {
+        await compileCurrentScript();
+      } else {
+        updateWatchBadge();
+      }
+    } catch (error) {
+      // File moved or deleted; show it on the next compile
+    }
+  }, 1500);
+}
+
+function stopScriptWatch() {
+  if (createState.watchTimer) clearInterval(createState.watchTimer);
+  createState.watchTimer = null;
+}
+
+function updateWatchBadge() {
+  const badge = document.getElementById('create-watch');
+  if (!badge || !createState.compiledAt) return;
+  badge.textContent = `Watching · compiled ${relativeTime(createState.compiledAt)}`;
+}
+
+function renderCreateResults() {
+  const preview = createState.preview;
+  const status = document.getElementById('create-status');
+  const diagnostic = document.getElementById('create-diagnostic');
+  const info = document.getElementById('create-info');
+  updateWatchBadge();
+
+  if (preview.ok) {
+    status.className = 'create-status ok';
+    status.innerHTML = `
+      ${ICON_OK}<span class="create-status-text">Compiled successfully</span>
+      <span class="create-status-stats">${preview.rules} rules · ${preview.variables} variables · ${preview.states} states</span>
+    `;
+    diagnostic.hidden = true;
+  } else {
+    const err = preview.error;
+    status.className = 'create-status error';
+    status.innerHTML = `${ICON_ERR}<span class="create-status-text">Couldn't compile</span>`;
+    diagnostic.hidden = false;
+    diagnostic.innerHTML = `
+      <div class="create-diag-message">
+        <span class="create-diag-tag">error</span>
+        <span class="create-diag-text">${escapeHtml(err.message)}</span>
+        ${err.line ? `<span class="create-diag-line">line ${err.line}</span>` : ''}
+      </div>
+      ${err.excerpt && err.excerpt.length ? `
+        <div class="create-code">
+          ${err.excerpt.map(([n, text]) => `
+            <div class="create-code-line${n === err.line ? ' highlight' : ''}">
+              <span class="create-code-no">${n}</span><span class="create-code-text">${escapeHtml(text)}</span>
+            </div>`).join('')}
+        </div>` : ''}
+    `;
+  }
+
+  renderCreateTryout(preview);
+  info.innerHTML = renderCreateInfo(preview);
+  document.getElementById('create-install-btn')?.addEventListener('click', installCurrentScript);
+  document.getElementById('create-save-btn')?.addEventListener('click', saveCurrentScriptAsKm2);
+}
+
+// Try it for the open script: types with the version just compiled, and
+// picks up each recompile. The field keeps its text across recompiles.
+function renderCreateTryout(preview) {
+  const wrap = document.getElementById('create-tryout');
+  if (!wrap) return;
+  wrap.hidden = !preview.ok;
+  if (!preview.ok) return;
+  const name = preview.name || fileName(createState.path).replace(/\.kms$/i, '');
+  const source = {
+    key: `kms:${createState.path}:${createState.compiledAt}`,
+    name,
+    hintId: 'create-tryout-hint',
+    start: () => invoke('tryout_start_kms', { filePath: createState.path }),
+  };
+  createState.tryoutSource = source;
+  const hint = document.getElementById('create-tryout-hint');
+  if (hint && !hint.classList.contains('warn')) {
+    hint.textContent = `Types with this script as last compiled. Nothing is installed.`;
+  }
+  // If the field has focus, restart on the next key with the new version.
+  const field = document.getElementById('create-tryout-field');
+  if (!field.dataset.ready) {
+    field.dataset.ready = '1';
+    setupTryoutField(field, {
+      get key() { return createState.tryoutSource.key; },
+      get name() { return createState.tryoutSource.name; },
+      hintId: 'create-tryout-hint',
+      start: () => createState.tryoutSource.start(),
+    });
+  }
+}
+
+function renderCreateInfo(preview) {
+  const disabled = preview.ok ? '' : 'disabled';
+  const name = preview.name || (createState.path ? fileName(createState.path).replace(/\.kms$/i, '') : '');
+  const icon = preview.icon_base64
+    ? `<div class="kb-icon"><img src="data:image/bmp;base64,${escapeHtml(preview.icon_base64)}" alt=""></div>`
+    : `<div class="kb-icon lettered" style="background:${colorForName(name || '?')}">${escapeHtml((Array.from(name)[0] || '?').toUpperCase())}</div>`;
+  const field = (label, value, mono) => `
+    <div class="create-field">
+      <span class="create-field-label">${label}</span>
+      <span class="create-field-value${mono ? ' mono' : ''}">${value ? escapeHtml(value) : '<span class="kb-muted">Not set</span>'}</span>
+    </div>`;
+  const options = preview.options;
+  const option = (label, on) => `
+    <div class="create-option${on ? ' on' : ''}">${on ? ICON_CHECK : '<span class="create-option-off">–</span>'}<span>${label}</span></div>`;
+  const installedId = recentEntry(createState.path)?.installedId;
+  const installed = installedId && keyboards.some(k => k.id === installedId);
+
+  return `
+    <div class="create-identity">
+      ${icon}
+      <div class="create-identity-text">
+        <div class="create-identity-name">${escapeHtml(name)}</div>
+        <div class="create-identity-desc">${escapeHtml(preview.description || '')}</div>
+      </div>
+    </div>
+    ${field('Font', preview.font)}
+    ${field('Hotkey', preview.hotkey ? formatHotkeyForDisplay(preview.hotkey) : '', true)}
+    <div class="create-divider"></div>
+    <div class="create-options-title">Options</div>
+    ${options ? [
+      option('Track Caps Lock', options.track_caps),
+      option('Smart backspace', options.smart_backspace),
+      option('Eat unused keys', options.eat_unused_keys),
+      option('US layout based', options.us_layout_based),
+      option('Ctrl+Alt as AltGr', options.ctrl_alt_as_altgr),
+    ].join('') : '<p class="kb-muted">Fix the error to see the options.</p>'}
+    <div class="create-actions">
+      <button class="btn btn-primary" id="create-install-btn" ${disabled}>${installed ? 'Update and Try' : 'Install and Try'}</button>
+      <button class="btn btn-secondary" id="create-save-btn" ${disabled}>Save .km2…</button>
+    </div>
+  `;
+}
+
+async function installCurrentScript() {
+  const path = createState.path;
+  if (!path || !createState.preview?.ok) return;
+  const button = document.getElementById('create-install-btn');
+  button.disabled = true;
+  try {
+    const wasEmpty = keyboards.length === 0;
+    const replaceId = recentEntry(path)?.installedId || null;
+    const keyboard = await invoke('install_kms', { filePath: path, replaceId });
+    rememberScript(path, { installedId: keyboard.id });
+    if (wasEmpty) {
+      await invoke('set_active_keyboard', { keyboardId: keyboard.id });
+    }
+    await loadKeyboards();
+    await updateTrayMenu();
+    showSuccess(replaceId === keyboard.id ? `Updated ${keyboard.name}` : `Installed ${keyboard.name}`);
+
+    // Show it on the Keyboards page with Try it ready
+    switchPage('keyboards');
+    selectKeyboard(keyboard.id);
+    document.getElementById('tryout-field')?.focus();
+  } catch (error) {
+    console.error('Failed to install keyboard:', error);
+    showError('Failed to install: ' + error);
+    button.disabled = false;
+  }
+}
+
+async function saveCurrentScriptAsKm2() {
+  const path = createState.path;
+  if (!path) return;
+  const output = await saveFileDialog(fileName(path).replace(/\.kms$/i, '') + '.km2');
+  if (!output) return;
+  try {
+    await invoke('convert_kms_file', { inputPath: path, outputPath: output });
+    showSuccess(`Saved ${fileName(output)}`);
+  } catch (error) {
+    showError('Failed to save: ' + error);
+  }
+}
+
+async function createFromTemplate() {
+  const { save } = window.__TAURI__.dialog;
+  const path = await save({
+    defaultPath: 'my-keyboard.kms',
+    filters: [{ name: 'KeyMagic Script', extensions: ['kms'] }],
+  });
+  if (!path) return;
+  try {
+    await invoke('create_kms_template', { filePath: path });
+    await openKmsScript(path);
+    showSuccess(`Created ${fileName(path)}. Open it in your editor to start.`);
+  } catch (error) {
+    showError('Failed to create the script: ' + error);
+  }
+}
+
+async function initializeConverter() {
+  document.getElementById('create-choose-btn')?.addEventListener('click', chooseKmsScript);
+  document.getElementById('create-change-btn')?.addEventListener('click', chooseKmsScript);
+  document.getElementById('create-template-btn')?.addEventListener('click', createFromTemplate);
+  document.getElementById('create-guide-btn')?.addEventListener('click', () => {
+    invoke('plugin:opener|open_url', { url: KMS_GUIDE_URL }).catch(console.error);
+  });
+
+  loadRecentScripts();
+  renderRecentScripts();
+
+  // Dropping a .kms file anywhere in the window opens it here.
+  try {
+    const { getCurrentWebview } = window.__TAURI__.webview;
+    await getCurrentWebview().onDragDropEvent((event) => {
+      const drop = document.getElementById('create-drop');
+      if (event.payload.type === 'over' || event.payload.type === 'enter') {
+        drop?.classList.add('dragging');
+      } else if (event.payload.type === 'leave') {
+        drop?.classList.remove('dragging');
+      } else if (event.payload.type === 'drop') {
+        drop?.classList.remove('dragging');
+        const script = (event.payload.paths || []).find(p => /\.kms$/i.test(p));
+        if (script) {
+          switchPage('converter');
+          openKmsScript(script);
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Drag and drop unavailable:', error);
+  }
+}
+
 async function saveFileDialog(defaultFileName) {
   const { save } = window.__TAURI__.dialog;
   
@@ -2622,17 +2742,29 @@ function setupLayoutView() {
 // can be tested without switching the system input method.
 // ------------------------------------------------------------------
 
-const tryout = { keyboardId: null, queue: Promise.resolve() };
+// A source says what Try it types with: { key, name, hintId, start() }.
+// The engine restarts whenever the key changes (another keyboard, or the
+// script was recompiled).
+const tryout = { sourceKey: null, queue: Promise.resolve() };
 
-async function ensureTryout(keyboardId) {
-  if (tryout.keyboardId !== keyboardId) {
-    await invoke('tryout_start', { keyboardId });
-    tryout.keyboardId = keyboardId;
+async function ensureTryout(source) {
+  if (tryout.sourceKey !== source.key) {
+    await source.start();
+    tryout.sourceKey = source.key;
   }
 }
 
+function keyboardTryoutSource(keyboard) {
+  return {
+    key: 'keyboard:' + keyboard.id,
+    name: keyboard.name,
+    hintId: 'tryout-hint',
+    start: () => invoke('tryout_start', { keyboardId: keyboard.id }),
+  };
+}
+
 function resetTryout() {
-  if (tryout.keyboardId) {
+  if (tryout.sourceKey) {
     tryout.queue = tryout.queue.then(() => invoke('tryout_reset')).catch(console.error);
   }
 }
@@ -2668,13 +2800,13 @@ function defaultTryoutEdit(field, key) {
   }
 }
 
-function setTryoutWarning(keyboard, warn) {
-  const hint = document.getElementById('tryout-hint');
+function setTryoutWarning(source, warn) {
+  const hint = document.getElementById(source.hintId);
   if (!hint) return;
   hint.classList.toggle('warn', warn);
   hint.textContent = warn
     ? 'Your system input method is handling these keys. Switch it to English (ABC / US) to try this keyboard here.'
-    : `Types with ${keyboard.name} here without switching your system input.`;
+    : `Types with ${source.name} here without switching your system input.`;
 }
 
 // Some virtual and remote keyboards send keys without a scan code, which
@@ -2692,13 +2824,12 @@ function physicalCode(e) {
   return KEYCODE_TO_CODE[e.keyCode] || '';
 }
 
-function setupTryoutField(field, keyboard) {
-  const keyboardId = keyboard.id;
+function setupTryoutField(field, source) {
   const passThrough = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Fn', 'OS']);
   const navigation = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
   field.addEventListener('focus', () => {
-    tryout.queue = tryout.queue.then(() => ensureTryout(keyboardId)).catch(error => {
+    tryout.queue = tryout.queue.then(() => ensureTryout(source)).catch(error => {
       console.error('Failed to start Try it:', error);
       showError('Could not load this keyboard for Try it');
     });
@@ -2707,7 +2838,7 @@ function setupTryoutField(field, keyboard) {
   field.addEventListener('keydown', (e) => {
     // Another input method (possibly KeyMagic itself) already took the key.
     if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
-      setTryoutWarning(keyboard, true);
+      setTryoutWarning(source, true);
       return;
     }
     if (passThrough.has(e.key)) return;
@@ -2719,7 +2850,7 @@ function setupTryoutField(field, keyboard) {
     }
 
     e.preventDefault();
-    setTryoutWarning(keyboard, false);
+    setTryoutWarning(source, false);
     const key = {
       key: e.key,
       code: physicalCode(e),
@@ -2729,7 +2860,7 @@ function setupTryoutField(field, keyboard) {
       capsLock: e.getModifierState('CapsLock'),
     };
     tryout.queue = tryout.queue.then(async () => {
-      await ensureTryout(keyboardId);
+      await ensureTryout(source);
       const result = await invoke('tryout_key', {
         code: key.code, shift: key.shift, ctrl: key.ctrl, alt: key.alt, capsLock: key.capsLock,
       });
