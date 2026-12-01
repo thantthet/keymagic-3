@@ -53,6 +53,9 @@ pub struct InstalledKeyboard {
     pub name: String,
     pub filename: String,
     pub hotkey: Option<String>,
+    // Missing in hand-written or older configs; an empty hash only makes the
+    // bundled-keyboard check treat the file as changed.
+    #[serde(default)]
     pub hash: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
