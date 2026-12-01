@@ -137,6 +137,10 @@ private:
     static const UINT TIMER_SHIFT_POLL = 2;
     bool m_showShift = false;
 
+    // On acrylic, repaint once just after showing: DWM drops the first frame
+    // painted right after the acrylic accent is turned on or changed
+    static const UINT TIMER_REPAINT = 3;
+
     bool m_darkMode = false;
     // Windows 11 with transparency effects on: the preview sits on acrylic
     // and paints translucent keycaps over it

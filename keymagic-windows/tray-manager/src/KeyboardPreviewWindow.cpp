@@ -279,6 +279,9 @@ void KeyboardPreviewWindow::Show(const POINT& anchorPoint, const std::wstring& k
     // Show window
     ShowWindow(m_hWnd, SW_SHOWNOACTIVATE);
     InvalidateRect(m_hWnd, nullptr, TRUE);
+    if (m_acrylic) {
+        SetTimer(m_hWnd, TIMER_REPAINT, 50, nullptr);
+    }
     m_visible = true;
     
     // Set auto-hide timer (shorter delay for hover mode)
@@ -299,6 +302,7 @@ void KeyboardPreviewWindow::Hide() {
             m_hideTimer = 0;
         }
         KillTimer(m_hWnd, TIMER_SHIFT_POLL);
+        KillTimer(m_hWnd, TIMER_REPAINT);
     }
 }
 
@@ -712,6 +716,11 @@ LRESULT KeyboardPreviewWindow::HandleMessage(HWND hWnd, UINT message, WPARAM wPa
             return 0;
             
         case WM_TIMER:
+            if (wParam == TIMER_REPAINT) {
+                KillTimer(hWnd, TIMER_REPAINT);
+                InvalidateRect(hWnd, nullptr, FALSE);
+                return 0;
+            }
             if (wParam == TIMER_SHIFT_POLL) {
                 bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
                 if (shift != m_showShift) {
