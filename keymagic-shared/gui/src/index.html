@@ -75,9 +75,25 @@
                 <h1 data-tauri-drag-region>Keyboards</h1>
                 <p class="kb-count" id="keyboard-count" data-tauri-drag-region></p>
               </div>
+              <div class="kb-list-actions">
+              <button class="btn-icon" onclick="showSetupGuide()" title="How to type with KeyMagic" aria-label="How to type with KeyMagic">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></svg>
+              </button>
               <button class="btn btn-primary btn-sm" id="add-keyboard-btn">
                 <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2z"/></svg>
                 Add
+              </button>
+              </div>
+            </div>
+            <div class="setup-banner" id="setup-banner" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+              <div class="setup-banner-text">
+                <strong>Turn on KeyMagic to type</strong>
+                <span>Add it as an input method in your system, then switch to it.</span>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="showSetupGuide()">Show Me How</button>
+              <button class="setup-banner-close" onclick="dismissSetupBanner()" aria-label="Dismiss" title="Dismiss">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
               </button>
             </div>
             <div class="keyboard-list" id="keyboard-list" role="list"></div>
@@ -347,6 +363,11 @@
           </div>
 
           <div class="settings-card about-links">
+              <button class="about-link" onclick="showSetupGuide()">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">How to Type with KeyMagic</span><span class="about-link-sub">Turn it on as an input method and switch to it</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
               <a class="about-link" href="https://keymagic.net" target="_blank">
                 <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
                 <span class="about-link-text"><span class="about-link-title">Website</span><span class="about-link-sub">keymagic.net · keyboards and help</span></span>

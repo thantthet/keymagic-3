@@ -90,6 +90,10 @@ window.switchPage = function(pageName) {
     loadSettingsPage();
   }
 
+  if (pageName === 'keyboards') {
+    updateSetupBanner();
+  }
+
   // The install button's label depends on the keyboards installed since the
   // last compile.
   if (pageName === 'converter' && createState.preview) {
@@ -883,7 +887,7 @@ function showModal(title, content, footer) {
 window.hideModal = function() {
   modal.classList.remove('show');
   // Remove any special modal classes
-  modal.classList.remove('modal-compact');
+  modal.classList.remove('modal-compact', 'modal-guide');
 }
 
 
@@ -2025,6 +2029,7 @@ async function init() {
   try {
     await loadKeyboards();
     await loadSettings();
+    updateSetupBanner();
     
     // Only load language profiles if supported
     if (platformInfo && platformInfo.features.language_profiles) {
@@ -2833,3 +2838,111 @@ function setupTryoutField(field, source) {
   field.addEventListener('paste', resetTryout);
   field.addEventListener('cut', resetTryout);
 }
+
+// ------------------------------------------------------------------
+// Setup guide: how to turn KeyMagic on as an input method, per platform
+// ------------------------------------------------------------------
+
+const SETUP_DISMISSED_KEY = 'setup_guide_dismissed';
+
+function guideStep(n, title, body) {
+  return `
+    <li class="guide-step">
+      <span class="guide-step-no">${n}</span>
+      <div class="guide-step-text"><strong>${title}</strong><p>${body}</p></div>
+    </li>`;
+}
+
+async function setupGuideContent() {
+  const os = platformInfo ? platformInfo.os : 'windows';
+  // Keys of one shortcut stay on one line.
+  const kbd = (...keys) => `<span class="guide-keys">${keys.map(k => `<span class="keycap">${k}</span>`).join(' ')}</span>`;
+  const chooseKeyboard = guideStep(3, 'Choose a keyboard',
+    'KeyMagic types with the keyboard marked <em>In use</em> on the Keyboards page. Switch from there, with a keyboard\'s hotkey, or from KeyMagic\'s menu.');
+
+  if (os === 'macos') {
+    let status = '';
+    try {
+      const imk = await invoke('check_imk_status');
+      status = imk.enabled_in_system
+        ? '<p class="guide-status ok">KeyMagic is already in your input sources.</p>'
+        : '<p class="guide-status warn">KeyMagic isn\'t in your input sources yet.</p>';
+    } catch (error) { /* leave the status out */ }
+    return {
+      status,
+      steps: guideStep(1, 'Add KeyMagic to your input sources',
+          'Open System Settings › Keyboard, and under Text Input click <em>Edit…</em>. Click <strong>+</strong>, search for “KeyMagic”, select it and click <em>Add</em>.')
+        + guideStep(2, 'Switch to KeyMagic',
+          `Choose KeyMagic from the input menu in the menu bar, or press ${kbd('⌃', 'Space')} (or the ${kbd('🌐')} key) to move between input sources.`)
+        + chooseKeyboard,
+      action: '<button class="btn btn-primary" onclick="hideModal(); openInputSourcesSettings();">Open Keyboard Settings</button>',
+    };
+  }
+
+  if (os === 'linux') {
+    return {
+      status: '',
+      steps: guideStep(1, 'Add KeyMagic as an input source',
+          'In Settings › Keyboard › Input Sources, click <strong>+</strong>, open <em>Other</em> (or ⋮), search for “KeyMagic” and add <em>KeyMagic 3</em>. If it isn\'t listed, restart IBus from Settings here, or log out and back in.')
+        + guideStep(2, 'Switch to KeyMagic',
+          `Press ${kbd('Super', 'Space')} or choose KeyMagic from the input menu in the top bar.`)
+        + chooseKeyboard,
+      action: '<button class="btn btn-primary" onclick="hideModal(); openLinuxKeyboardSettings();">Open Keyboard Settings</button>',
+    };
+  }
+
+  // Windows
+  let languages = '';
+  if (platformInfo && platformInfo.features && platformInfo.features.language_profiles) {
+    try {
+      const codes = await invoke('get_enabled_languages');
+      const all = await invoke('get_supported_languages');
+      const names = all.filter(([code]) => codes.includes(code)).map(([, name]) => name);
+      if (names.length) languages = ` It's listed under ${escapeHtml(names.join(', '))}.`;
+    } catch (error) { /* leave the list out */ }
+  }
+  return {
+    status: '',
+    steps: guideStep(1, 'KeyMagic is already added',
+        `The installer adds KeyMagic to Windows' input methods.${languages} To list it under other languages, use Languages in KeyMagic's Settings.`)
+      + guideStep(2, 'Switch to KeyMagic',
+        `Press ${kbd('Win', 'Space')}, or click the language indicator on the taskbar, and choose <em>KeyMagic 3</em>. The KeyMagic icon then appears in the system tray.`)
+      + chooseKeyboard,
+    image: '<img class="guide-image" src="assets/keymagic-in-system-tray.png" alt="KeyMagic in the Windows system tray">',
+    action: '<button class="btn btn-secondary" onclick="hideModal(); openWindowsInputSettings();">Open Windows Input Settings</button>',
+  };
+}
+
+window.showSetupGuide = async function() {
+  const guide = await setupGuideContent();
+  modal.classList.add('modal-guide');
+  showModal(
+    'Type with KeyMagic',
+    `${guide.status}<ol class="guide-steps">${guide.steps}</ol>${guide.image || ''}`,
+    `${guide.action}<button class="btn btn-secondary" onclick="hideModal()">Done</button>`
+  );
+};
+
+// A banner on the Keyboards page: on macOS while KeyMagic isn't an input
+// source, elsewhere until dismissed.
+async function updateSetupBanner() {
+  const banner = document.getElementById('setup-banner');
+  if (!banner || !platformInfo) return;
+  let show = false;
+  if (platformInfo.os === 'macos') {
+    try {
+      const imk = await invoke('check_imk_status');
+      show = imk.installed && !imk.enabled_in_system;
+    } catch (error) {
+      show = false;
+    }
+  } else {
+    show = localStorage.getItem(SETUP_DISMISSED_KEY) !== 'true';
+  }
+  banner.hidden = !show;
+}
+
+window.dismissSetupBanner = function() {
+  localStorage.setItem(SETUP_DISMISSED_KEY, 'true');
+  document.getElementById('setup-banner').hidden = true;
+};
