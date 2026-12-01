@@ -58,6 +58,7 @@ pub fn run() {
             // Store in app state
             app.manage(keyboard_manager.clone() as AppState);
             app.manage(hotkey_manager.clone());
+            app.manage(commands::TryoutState::default());
             
             // Setup plugins
             app.handle().plugin(tauri_plugin_opener::init())?;
@@ -177,6 +178,10 @@ pub fn run() {
             commands::convert_kms_file,
             commands::get_running_apps,
             commands::lookup_apps,
+            commands::tryout_start,
+            commands::tryout_key,
+            commands::tryout_reset,
+            commands::tryout_stop,
             commands::get_keyboards_folder,
             commands::open_linux_keyboard_settings,
             commands::restart_ibus,

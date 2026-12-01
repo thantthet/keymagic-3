@@ -3190,3 +3190,46 @@ a {
   width: 14px;
   height: 14px;
 }
+
+/* Try it */
+.kb-tryout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kb-tryout-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kb-tryout-field {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  background: var(--window);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.kb-tryout-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.kb-tryout-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.kb-tryout-hint.warn {
+  color: var(--warning);
+}

@@ -11,6 +11,68 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub type AppState = Arc<KeyboardManager>;
 
+/// Physical keys the configurator knows about: the engine's key, the DOM
+/// `KeyboardEvent.code`, and the US-layout characters without and with Shift.
+const KEY_MAPPINGS: &[(VirtualKey, &str, char, char)] = &[
+    // Number row (unshifted, shifted characters)
+    (VirtualKey::Oem3, "Backquote", '`', '~'),
+    (VirtualKey::Key1, "Digit1", '1', '!'),
+    (VirtualKey::Key2, "Digit2", '2', '@'),
+    (VirtualKey::Key3, "Digit3", '3', '#'),
+    (VirtualKey::Key4, "Digit4", '4', '$'),
+    (VirtualKey::Key5, "Digit5", '5', '%'),
+    (VirtualKey::Key6, "Digit6", '6', '^'),
+    (VirtualKey::Key7, "Digit7", '7', '&'),
+    (VirtualKey::Key8, "Digit8", '8', '*'),
+    (VirtualKey::Key9, "Digit9", '9', '('),
+    (VirtualKey::Key0, "Digit0", '0', ')'),
+    (VirtualKey::OemMinus, "Minus", '-', '_'),
+    (VirtualKey::OemPlus, "Equal", '=', '+'),
+    
+    // Top row (QWERTY)
+    (VirtualKey::KeyQ, "KeyQ", 'q', 'Q'),
+    (VirtualKey::KeyW, "KeyW", 'w', 'W'),
+    (VirtualKey::KeyE, "KeyE", 'e', 'E'),
+    (VirtualKey::KeyR, "KeyR", 'r', 'R'),
+    (VirtualKey::KeyT, "KeyT", 't', 'T'),
+    (VirtualKey::KeyY, "KeyY", 'y', 'Y'),
+    (VirtualKey::KeyU, "KeyU", 'u', 'U'),
+    (VirtualKey::KeyI, "KeyI", 'i', 'I'),
+    (VirtualKey::KeyO, "KeyO", 'o', 'O'),
+    (VirtualKey::KeyP, "KeyP", 'p', 'P'),
+    (VirtualKey::Oem4, "BracketLeft", '[', '{'),
+    (VirtualKey::Oem6, "BracketRight", ']', '}'),
+    (VirtualKey::Oem5, "Backslash", '\\', '|'),
+    
+    // Home row (ASDF)
+    (VirtualKey::KeyA, "KeyA", 'a', 'A'),
+    (VirtualKey::KeyS, "KeyS", 's', 'S'),
+    (VirtualKey::KeyD, "KeyD", 'd', 'D'),
+    (VirtualKey::KeyF, "KeyF", 'f', 'F'),
+    (VirtualKey::KeyG, "KeyG", 'g', 'G'),
+    (VirtualKey::KeyH, "KeyH", 'h', 'H'),
+    (VirtualKey::KeyJ, "KeyJ", 'j', 'J'),
+    (VirtualKey::KeyK, "KeyK", 'k', 'K'),
+    (VirtualKey::KeyL, "KeyL", 'l', 'L'),
+    (VirtualKey::Oem1, "Semicolon", ';', ':'),
+    (VirtualKey::Oem7, "Quote", '\'', '"'),
+    
+    // Bottom row (ZXCV)
+    (VirtualKey::KeyZ, "KeyZ", 'z', 'Z'),
+    (VirtualKey::KeyX, "KeyX", 'x', 'X'),
+    (VirtualKey::KeyC, "KeyC", 'c', 'C'),
+    (VirtualKey::KeyV, "KeyV", 'v', 'V'),
+    (VirtualKey::KeyB, "KeyB", 'b', 'B'),
+    (VirtualKey::KeyN, "KeyN", 'n', 'N'),
+    (VirtualKey::KeyM, "KeyM", 'm', 'M'),
+    (VirtualKey::OemComma, "Comma", ',', '<'),
+    (VirtualKey::OemPeriod, "Period", '.', '>'),
+    (VirtualKey::Oem2, "Slash", '/', '?'),
+    
+    // Space
+    (VirtualKey::Space, "Space", ' ', ' '),
+];
+
 // Re-export UpdateInfo from updater module
 pub use crate::updater::UpdateInfo;
 
@@ -105,65 +167,7 @@ pub fn get_keyboard_layout(
     };
 
     // Define key mappings from VirtualKey to DOM key names with their default characters
-    let key_mappings = [
-        // Number row (unshifted, shifted characters)
-        (VirtualKey::Oem3, "Backquote", '`', '~'),
-        (VirtualKey::Key1, "Digit1", '1', '!'),
-        (VirtualKey::Key2, "Digit2", '2', '@'),
-        (VirtualKey::Key3, "Digit3", '3', '#'),
-        (VirtualKey::Key4, "Digit4", '4', '$'),
-        (VirtualKey::Key5, "Digit5", '5', '%'),
-        (VirtualKey::Key6, "Digit6", '6', '^'),
-        (VirtualKey::Key7, "Digit7", '7', '&'),
-        (VirtualKey::Key8, "Digit8", '8', '*'),
-        (VirtualKey::Key9, "Digit9", '9', '('),
-        (VirtualKey::Key0, "Digit0", '0', ')'),
-        (VirtualKey::OemMinus, "Minus", '-', '_'),
-        (VirtualKey::OemPlus, "Equal", '=', '+'),
-        
-        // Top row (QWERTY)
-        (VirtualKey::KeyQ, "KeyQ", 'q', 'Q'),
-        (VirtualKey::KeyW, "KeyW", 'w', 'W'),
-        (VirtualKey::KeyE, "KeyE", 'e', 'E'),
-        (VirtualKey::KeyR, "KeyR", 'r', 'R'),
-        (VirtualKey::KeyT, "KeyT", 't', 'T'),
-        (VirtualKey::KeyY, "KeyY", 'y', 'Y'),
-        (VirtualKey::KeyU, "KeyU", 'u', 'U'),
-        (VirtualKey::KeyI, "KeyI", 'i', 'I'),
-        (VirtualKey::KeyO, "KeyO", 'o', 'O'),
-        (VirtualKey::KeyP, "KeyP", 'p', 'P'),
-        (VirtualKey::Oem4, "BracketLeft", '[', '{'),
-        (VirtualKey::Oem6, "BracketRight", ']', '}'),
-        (VirtualKey::Oem5, "Backslash", '\\', '|'),
-        
-        // Home row (ASDF)
-        (VirtualKey::KeyA, "KeyA", 'a', 'A'),
-        (VirtualKey::KeyS, "KeyS", 's', 'S'),
-        (VirtualKey::KeyD, "KeyD", 'd', 'D'),
-        (VirtualKey::KeyF, "KeyF", 'f', 'F'),
-        (VirtualKey::KeyG, "KeyG", 'g', 'G'),
-        (VirtualKey::KeyH, "KeyH", 'h', 'H'),
-        (VirtualKey::KeyJ, "KeyJ", 'j', 'J'),
-        (VirtualKey::KeyK, "KeyK", 'k', 'K'),
-        (VirtualKey::KeyL, "KeyL", 'l', 'L'),
-        (VirtualKey::Oem1, "Semicolon", ';', ':'),
-        (VirtualKey::Oem7, "Quote", '\'', '"'),
-        
-        // Bottom row (ZXCV)
-        (VirtualKey::KeyZ, "KeyZ", 'z', 'Z'),
-        (VirtualKey::KeyX, "KeyX", 'x', 'X'),
-        (VirtualKey::KeyC, "KeyC", 'c', 'C'),
-        (VirtualKey::KeyV, "KeyV", 'v', 'V'),
-        (VirtualKey::KeyB, "KeyB", 'b', 'B'),
-        (VirtualKey::KeyN, "KeyN", 'n', 'N'),
-        (VirtualKey::KeyM, "KeyM", 'm', 'M'),
-        (VirtualKey::OemComma, "Comma", ',', '<'),
-        (VirtualKey::OemPeriod, "Period", '.', '>'),
-        (VirtualKey::Oem2, "Slash", '/', '?'),
-        
-        // Space
-        (VirtualKey::Space, "Space", ' ', ' '),
-    ];
+    let key_mappings = KEY_MAPPINGS;
 
     // Generate key mappings using the engine
     for (vk, dom_key, unshifted_char, shifted_char) in key_mappings.iter() {
@@ -925,4 +929,114 @@ pub struct AppInfo {
 pub fn get_running_apps() -> Result<Vec<AppInfo>, String> {
     crate::app_enumerator::get_running_apps()
         .map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------
+// Try it: a private engine instance that the configurator's test field
+// types through, separate from the engine the input method uses.
+// ------------------------------------------------------------------
+
+#[derive(Default)]
+pub struct TryoutState(pub std::sync::Mutex<Option<keymagic_core::KeyMagicEngine>>);
+
+#[derive(Debug, Serialize)]
+pub struct TryoutResult {
+    /// Whether the engine handled the key. When false the field should
+    /// behave as if KeyMagic were not there.
+    pub processed: bool,
+    /// Characters to delete before the caret
+    pub delete_count: usize,
+    /// Text to insert at the caret
+    pub insert: String,
+}
+
+#[tauri::command]
+pub fn tryout_start(
+    state: State<AppState>,
+    tryout: State<TryoutState>,
+    keyboard_id: String,
+) -> Result<(), String> {
+    let keyboard = state
+        .get_keyboards()
+        .into_iter()
+        .find(|k| k.id == keyboard_id)
+        .ok_or_else(|| format!("Keyboard not found: {}", keyboard_id))?;
+    let layout = state
+        .load_keyboard_file(&keyboard.path)
+        .map_err(|e| format!("Failed to load keyboard file: {}", e))?;
+    let engine = keymagic_core::KeyMagicEngine::new(layout)
+        .map_err(|e| format!("Failed to create engine: {}", e))?;
+    *tryout.0.lock().map_err(|e| e.to_string())? = Some(engine);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tryout_reset(tryout: State<TryoutState>) -> Result<(), String> {
+    if let Some(engine) = tryout.0.lock().map_err(|e| e.to_string())?.as_mut() {
+        engine.reset();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tryout_stop(tryout: State<TryoutState>) -> Result<(), String> {
+    *tryout.0.lock().map_err(|e| e.to_string())? = None;
+    Ok(())
+}
+
+/// Feed one key press, identified by its physical DOM `code`, to the test
+/// engine. The character is the US-layout one, as the input methods do for
+/// keyboards based on US positions.
+#[tauri::command]
+pub fn tryout_key(
+    tryout: State<TryoutState>,
+    code: String,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    caps_lock: bool,
+) -> Result<TryoutResult, String> {
+    let not_processed = TryoutResult { processed: false, delete_count: 0, insert: String::new() };
+
+    let (vk, character) = if let Some((vk, _, normal, shifted)) =
+        KEY_MAPPINGS.iter().find(|(_, dom, _, _)| *dom == code)
+    {
+        let mut ch = if shift { *shifted } else { *normal };
+        if caps_lock && ch.is_ascii_alphabetic() {
+            ch = if shift { ch.to_ascii_lowercase() } else { ch.to_ascii_uppercase() };
+        }
+        (*vk, if ctrl { None } else { Some(ch) })
+    } else {
+        match code.as_str() {
+            "Backspace" => (VirtualKey::Back, None),
+            "Enter" | "NumpadEnter" => (VirtualKey::Return, None),
+            "Tab" => (VirtualKey::Tab, None),
+            "Escape" => (VirtualKey::Escape, None),
+            "Delete" => (VirtualKey::Delete, None),
+            _ => return Ok(not_processed),
+        }
+    };
+
+    let mut guard = tryout.0.lock().map_err(|e| e.to_string())?;
+    let engine = match guard.as_mut() {
+        Some(engine) => engine,
+        None => return Err("Try it is not started".to_string()),
+    };
+
+    let output = engine
+        .process_key(KeyInput::new(vk as u16, ModifierState::new(shift, ctrl, alt, caps_lock), character))
+        .map_err(|e| e.to_string())?;
+    log::debug!("tryout_key {} ({:?}, {:?}) -> {:?}", code, vk, character, output);
+
+    if !output.is_processed {
+        return Ok(not_processed);
+    }
+    use keymagic_core::engine::ActionType;
+    let (delete_count, insert) = match output.action {
+        ActionType::None => (0, String::new()),
+        ActionType::Insert(text) => (0, text),
+        ActionType::BackspaceDelete(n) => (n, String::new()),
+        ActionType::BackspaceDeleteAndInsert(n, text) => (n, text),
+    };
+    Ok(TryoutResult { processed: true, delete_count, insert })
 }

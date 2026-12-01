@@ -338,12 +338,24 @@ function renderKeyboardDetail() {
       </div>
     </div>
 
+    ${isEnabled ? `
+    <div class="kb-tryout">
+      <label class="kb-tryout-title" for="tryout-field">Try it</label>
+      <textarea id="tryout-field" class="kb-tryout-field" rows="3" spellcheck="false"
+        autocomplete="off" autocorrect="off" autocapitalize="off"
+        placeholder="Type here to try ${escapeHtml(keyboard.name)}"></textarea>
+      <p class="kb-tryout-hint" id="tryout-hint">Types with ${escapeHtml(keyboard.name)} here without switching your system input.</p>
+    </div>` : ''}
+
     <div class="kb-detail-footer">
       ${enableButton}
       <span class="spacer"></span>
       <button class="btn btn-text danger" onclick="removeKeyboard(${id})">Remove keyboard…</button>
     </div>
   `;
+
+  const field = document.getElementById('tryout-field');
+  if (field) setupTryoutField(field, keyboard);
 }
 
 function createIconElement(iconData) {
@@ -2602,4 +2614,121 @@ function setupLayoutView() {
     }
     document.querySelector(`#layout-keyboard [data-code="${CSS.escape(e.code)}"]`)?.classList.remove('pressed');
   });
+}
+
+
+// ------------------------------------------------------------------
+// Try it: types through a private engine in the Rust side, so a keyboard
+// can be tested without switching the system input method.
+// ------------------------------------------------------------------
+
+const tryout = { keyboardId: null, queue: Promise.resolve() };
+
+async function ensureTryout(keyboardId) {
+  if (tryout.keyboardId !== keyboardId) {
+    await invoke('tryout_start', { keyboardId });
+    tryout.keyboardId = keyboardId;
+  }
+}
+
+function resetTryout() {
+  if (tryout.keyboardId) {
+    tryout.queue = tryout.queue.then(() => invoke('tryout_reset')).catch(console.error);
+  }
+}
+
+// Delete `count` characters (code points) before the caret, then insert text.
+function applyTryoutEdit(field, count, text) {
+  let start = field.selectionStart;
+  let end = field.selectionEnd;
+  if (start === end && count > 0) {
+    const before = Array.from(field.value.slice(0, start));
+    const removed = before.splice(Math.max(0, before.length - count)).join('');
+    start -= removed.length;
+  }
+  field.setRangeText(text, start, end, 'end');
+}
+
+function defaultTryoutEdit(field, key) {
+  const { selectionStart: start, selectionEnd: end } = field;
+  if (key.key === 'Backspace') {
+    if (start !== end) field.setRangeText('', start, end, 'end');
+    else applyTryoutEdit(field, 1, '');
+  } else if (key.key === 'Delete') {
+    if (start !== end) {
+      field.setRangeText('', start, end, 'end');
+    } else {
+      const next = Array.from(field.value.slice(start))[0] || '';
+      field.setRangeText('', start, start + next.length, 'end');
+    }
+  } else if (key.key === 'Enter') {
+    field.setRangeText('\n', start, end, 'end');
+  } else if (key.key.length > 0 && Array.from(key.key).length === 1) {
+    field.setRangeText(key.key, start, end, 'end');
+  }
+}
+
+function setTryoutWarning(keyboard, warn) {
+  const hint = document.getElementById('tryout-hint');
+  if (!hint) return;
+  hint.classList.toggle('warn', warn);
+  hint.textContent = warn
+    ? 'Your system input method is handling these keys. Switch it to English (ABC / US) to try this keyboard here.'
+    : `Types with ${keyboard.name} here without switching your system input.`;
+}
+
+function setupTryoutField(field, keyboard) {
+  const keyboardId = keyboard.id;
+  const passThrough = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Fn', 'OS']);
+  const navigation = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
+  field.addEventListener('focus', () => {
+    tryout.queue = tryout.queue.then(() => ensureTryout(keyboardId)).catch(error => {
+      console.error('Failed to start Try it:', error);
+      showError('Could not load this keyboard for Try it');
+    });
+  });
+
+  field.addEventListener('keydown', (e) => {
+    // Another input method (possibly KeyMagic itself) already took the key.
+    if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+      setTryoutWarning(keyboard, true);
+      return;
+    }
+    if (passThrough.has(e.key)) return;
+
+    // Moving the caret or using shortcuts breaks the engine's context.
+    if (navigation.has(e.key) || e.metaKey || (e.ctrlKey && /^[acvxyz]$/i.test(e.key))) {
+      resetTryout();
+      return;
+    }
+
+    e.preventDefault();
+    setTryoutWarning(keyboard, false);
+    const key = {
+      key: e.key,
+      code: e.code,
+      shift: e.shiftKey,
+      ctrl: e.ctrlKey,
+      alt: e.altKey,
+      capsLock: e.getModifierState('CapsLock'),
+    };
+    tryout.queue = tryout.queue.then(async () => {
+      await ensureTryout(keyboardId);
+      const result = await invoke('tryout_key', {
+        code: key.code, shift: key.shift, ctrl: key.ctrl, alt: key.alt, capsLock: key.capsLock,
+      });
+      if (result.processed) {
+        applyTryoutEdit(field, result.delete_count, result.insert);
+      } else {
+        defaultTryoutEdit(field, key);
+      }
+    }).catch(error => console.error('Try it key failed:', error));
+  });
+
+  // Clicking, pasting or cutting moves the caret or changes text the engine
+  // doesn't know about.
+  field.addEventListener('mousedown', resetTryout);
+  field.addEventListener('paste', resetTryout);
+  field.addEventListener('cut', resetTryout);
 }
