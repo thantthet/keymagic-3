@@ -1026,7 +1026,6 @@ pub fn tryout_key(
     let output = engine
         .process_key(KeyInput::new(vk as u16, ModifierState::new(shift, ctrl, alt, caps_lock), character))
         .map_err(|e| e.to_string())?;
-    log::debug!("tryout_key {} ({:?}, {:?}) -> {:?}", code, vk, character, output);
 
     if !output.is_processed {
         return Ok(not_processed);
