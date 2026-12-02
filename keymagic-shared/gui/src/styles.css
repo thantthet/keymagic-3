@@ -1222,115 +1222,133 @@ body {
   padding: 20px;
 }
 
-/* Import Wizard Styles */
-.import-wizard {
-  max-width: 600px;
-  width: 90%;
+/* ------------------------------------------------------------------
+   Add Keyboards window (first run: the keyboards bundled with the app)
+   ------------------------------------------------------------------ */
+.wizard-page,
+.wizard-page body {
+  background-color: var(--window);
 }
 
-.wizard-intro {
-  margin-bottom: 20px;
-  color: var(--text-secondary);
-}
-
-.keyboard-comparison-list {
-  max-height: 400px;
-  overflow-y: auto;
-  margin: 20px 0;
-}
-
-.keyboard-comparison-item {
+.wizard-header {
   display: flex;
-  align-items: center;
-  padding: 15px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  margin-bottom: 10px;
-  transition: all 0.2s ease;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 22px 24px 16px;
 }
 
-.keyboard-comparison-item:hover {
-  background-color: var(--bg-light);
+.wizard-logo {
+  width: 48px;
+  height: 48px;
+  flex: none;
 }
 
-.keyboard-comparison-item.selected {
-  background-color: var(--primary-light);
-  border-color: var(--primary-color);
+.wizard-header h1 {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
-.comparison-checkbox {
-  margin-right: 15px;
+.wizard-header p {
+  margin-top: 4px;
+  color: var(--text-2);
 }
 
-.comparison-checkbox input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-}
-
-.comparison-icon {
-  width: 40px;
-  height: 40px;
-  margin-right: 15px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  font-size: 20px;
-  font-weight: bold;
-}
-
-.comparison-info {
+.wizard-body {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 24px 12px;
 }
 
-.comparison-name {
-  font-weight: 500;
-  margin-bottom: 4px;
+.wizard-list {
+  border: 1px solid var(--separator);
+  border-radius: 10px;
+  background: var(--pane);
+  padding: 4px;
 }
 
-.comparison-status {
-  font-size: 14px;
+.wizard-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+}
+
+.wizard-row:hover:not(.disabled) {
+  background: var(--hover);
+}
+
+.wizard-row:has(.wizard-check:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+.wizard-row.disabled .kb-icon,
+.wizard-row.disabled .kb-row-name {
+  opacity: 0.55;
+}
+
+.wizard-row .kb-row-name,
+.wizard-status {
+  display: block;
+}
+
+.wizard-status {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wizard-badge {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.wizard-badge.new { background: var(--success-soft); color: var(--success); }
+.wizard-badge.update { background: var(--accent-soft); color: var(--accent); }
+.wizard-badge.warning { background: var(--warning-soft); color: var(--warning); }
+.wizard-badge.muted { background: var(--hover); color: var(--text-2); }
+
+.wizard-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.wizard-check:focus-visible {
+  box-shadow: none;
+}
+
+.wizard-message {
+  margin-top: 10px;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.wizard-footer {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--separator);
+  background: var(--pane);
 }
 
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 12px;
+.wizard-count {
+  flex: 1;
   font-size: 12px;
-  font-weight: 500;
-}
-
-.status-badge.new {
-  background-color: #4CAF50;
-  color: white;
-}
-
-.status-badge.update {
-  background-color: #2196F3;
-  color: white;
-}
-
-.status-badge.current {
-  background-color: #9E9E9E;
-  color: white;
-}
-
-.status-badge.modified {
-  background-color: #FF9800;
-  color: white;
-}
-
-.wizard-summary {
-  margin-top: 20px;
-  padding: 10px;
-  background-color: var(--bg-light);
-  border-radius: 4px;
-  text-align: center;
+  color: var(--text-2);
 }
 
 /* App Picker Styles */

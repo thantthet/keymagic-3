@@ -2,6 +2,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
 import { escapeHtml, jsArg } from './js/html.js';
+import { colorForName, keyboardIconHtml } from './js/kb-icon.js';
 import { keyboardHtml, keyOutput, allKeys, codepoints, printLayout, displayOutput } from './js/keyboard-view.js';
 
 // Tag the page with the platform before first paint so the platform styles
@@ -153,26 +154,6 @@ const ICON_CIRCLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICON_CHECK_CIRCLE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5zm4.28 7.53a.75.75 0 0 0-1.06-1.06l-4.47 4.47-1.97-1.97a.75.75 0 1 0-1.06 1.06l2.5 2.5a.75.75 0 0 0 1.06 0l5-5z"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const ICON_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
-
-// Keyboards without an icon get a coloured tile with their first letter.
-const KEYBOARD_COLORS = ['#C2410C', '#0E7490', '#15803D', '#7C3AED', '#B91C1C', '#0369A1', '#A16207', '#BE185D'];
-
-function colorForName(name) {
-  let hash = 0;
-  for (const ch of name) {
-    hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-  }
-  return KEYBOARD_COLORS[hash % KEYBOARD_COLORS.length];
-}
-
-function keyboardIconHtml(keyboard, large = false) {
-  const cls = `kb-icon${large ? ' large' : ''}`;
-  if (keyboard.icon_data) {
-    return `<div class="${cls}">${createIconElement(keyboard.icon_data)}</div>`;
-  }
-  const first = Array.from(keyboard.name.trim())[0] || '?';
-  return `<div class="${cls} lettered" style="background:${colorForName(keyboard.name)}" aria-hidden="true">${escapeHtml(first.toUpperCase())}</div>`;
-}
 
 // Split a display hotkey into key caps. Windows and Linux use "Ctrl+Shift+Z";
 // macOS uses symbols separated by thin spaces ("⌃ ⇧ Z").
@@ -385,17 +366,6 @@ function renderKeyboardDetail() {
 
   const field = document.getElementById('tryout-field');
   if (field) setupTryoutField(field, keyboardTryoutSource(keyboard));
-}
-
-function createIconElement(iconData) {
-  // Handle both base64 string and raw bytes
-  let base64;
-  if (typeof iconData === 'string') {
-    base64 = iconData;
-  } else {
-    base64 = btoa(String.fromCharCode(...new Uint8Array(iconData)));
-  }
-  return `<img src="data:image/bmp;base64,${escapeHtml(base64)}" alt="">`;
 }
 
 function selectKeyboard(keyboardId, focus = false) {
@@ -2143,9 +2113,9 @@ async function showImportWizard() {
     
     const wizardWindow = new WebviewWindow('import-wizard', {
       url: 'import-wizard.html',
-      title: 'Keyboard Import Wizard',
-      width: 600,
-      height: 500,
+      title: 'Add Keyboards',
+      width: 540,
+      height: 460,
       center: true,
       resizable: true,
       skipTaskbar: false,
