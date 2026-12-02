@@ -1223,6 +1223,83 @@ body {
 }
 
 /* ------------------------------------------------------------------
+   macOS input method setup dialog
+   ------------------------------------------------------------------ */
+.modal-setup {
+  z-index: 1100;
+}
+
+.modal-setup .modal-content {
+  max-width: 420px;
+  background: var(--window);
+  border-radius: 12px;
+}
+
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 26px 28px 20px;
+}
+
+.setup-logo {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 12px;
+}
+
+.setup-body h2 {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.setup-text {
+  margin-top: 6px;
+  color: var(--text-2);
+}
+
+.setup-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: 13px;
+}
+
+.setup-result[hidden] {
+  display: none;
+}
+
+.setup-result svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.setup-result p {
+  margin-top: 2px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.setup-result.ok { background: var(--success-soft); }
+.setup-result.ok svg { color: var(--success); }
+.setup-result.error { background: var(--danger-soft); }
+.setup-result.error svg { color: var(--danger); }
+
+.modal-setup .modal-footer {
+  padding: 12px 16px;
+  background: var(--pane);
+}
+
+/* ------------------------------------------------------------------
    Add Keyboards window (first run: the keyboards bundled with the app)
    ------------------------------------------------------------------ */
 .wizard-page,
