@@ -1,11 +1,10 @@
 import { escapeHtml } from './js/html.js';
 import { keyboardIconHtml } from './js/kb-icon.js';
+import { setPlatformClass, closeCurrentWindow } from './js/window.js';
 
 const { invoke } = window.__TAURI__.core;
-const { getCurrentWebviewWindow } = window.__TAURI__.webviewWindow;
 
-document.documentElement.classList.add(`platform-${/Mac/i.test(navigator.userAgent) ? 'macos'
-  : /Windows/i.test(navigator.userAgent) ? 'windows' : 'linux'}`);
+setPlatformClass();
 
 // How each comparison status is shown, and whether it starts ticked
 const STATUS = {
@@ -144,19 +143,7 @@ async function closeWizard() {
   } catch (error) {
     console.error('Failed to clear first run flag:', error);
   }
-  // Hide first and let WebKit finish drawing before the window goes away:
-  // closing a window from its own page while a frame is still being
-  // committed crashed the app on macOS (EXC_BAD_ACCESS in
-  // RemoteLayerTreeDrawingAreaProxyMac::didCommitLayerTree).
-  const win = getCurrentWebviewWindow();
-  try {
-    await win.hide();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    await win.close();
-  } catch (error) {
-    console.error('Failed to close window:', error);
-    window.close();
-  }
+  await closeCurrentWindow();
 }
 
 init();

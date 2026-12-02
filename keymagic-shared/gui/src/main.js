@@ -1312,9 +1312,9 @@ window.showUpdateWindow = async function(updateInfo, isManualCheck = false) {
     
     const updateWindow = new WebviewWindow(windowLabel, {
       url: `update-window.html?updateInfo=${encodeURIComponent(JSON.stringify(updateInfo))}`,
-      title: 'KeyMagic Update Available',
-      width: 600,
-      height: 450,
+      title: 'Update Available',
+      width: 540,
+      height: 500,
       center: true,
       resizable: true,
       alwaysOnTop: false,
@@ -2546,7 +2546,7 @@ async function openAppPickerWindow(mode) {
   try {
     const pickerWindow = new WebviewWindow(windowLabel, {
       url: `app-picker.html?mode=${mode}`,
-      title: 'Select Application',
+      title: 'Add an App',
       width: 480,
       height: 550,
       center: true,
