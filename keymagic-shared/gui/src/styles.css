@@ -1759,7 +1759,7 @@ body {
   background-color: var(--card-bg);
   border-radius: 8px;
   width: 90%;
-  max-width: 900px;
+  max-width: 480px;
   max-height: 90vh;
   overflow: hidden;
   display: flex;
@@ -4591,4 +4591,236 @@ button.about-link {
     font-size: 8pt;
     color: #8A8A8F;
   }
+}
+
+/* ------------------------------------------------------------------
+   Dialogs follow each system's own dialog style.
+   macOS: a floating sheet, no header bar or close button, capsule
+   buttons at the bottom right, the window barely tinted.
+   Windows 11: a content dialog, large title, grey button band with
+   equal-width buttons, primary first.
+   GNOME: a libadwaita dialog, centred title, wide rounded buttons.
+   ------------------------------------------------------------------ */
+/* macOS */
+.platform-macos .modal {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
+.platform-macos .modal-content {
+  border-radius: 16px;
+  background: var(--window);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 16px 44px rgba(0, 0, 0, 0.24);
+}
+
+.platform-macos .modal-header {
+  padding: 20px 20px 0;
+  border-bottom: none;
+}
+
+.platform-macos .modal-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.platform-macos .modal-close {
+  display: none;
+}
+
+.platform-macos .modal-body {
+  padding: 6px 20px 16px;
+  font-size: 13px;
+}
+
+.platform-macos .modal-footer {
+  padding: 0 20px 20px;
+  border-top: none;
+  gap: 8px;
+}
+
+.platform-macos .modal-footer .btn {
+  min-height: 28px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+}
+
+.platform-macos .modal-footer .btn-secondary {
+  background: var(--pressed);
+}
+
+.platform-macos .modal-footer .btn-secondary:hover {
+  background: var(--hover);
+  filter: brightness(0.96);
+}
+
+/* Windows 11 */
+.platform-windows .modal {
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+.platform-windows .modal-content {
+  border-radius: 8px;
+  background: var(--window);
+  border: 1px solid var(--separator);
+  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.28), 0 2px 21px rgba(0, 0, 0, 0.22);
+}
+
+.platform-windows .modal-header {
+  padding: 24px 24px 0;
+  border-bottom: none;
+}
+
+.platform-windows .modal-title {
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.platform-windows .modal-close {
+  display: none;
+}
+
+.platform-windows .modal-body {
+  padding: 12px 24px 24px;
+  font-size: 14px;
+}
+
+.platform-windows .modal-footer {
+  flex-direction: row-reverse;
+  padding: 24px;
+  gap: 8px;
+  background: var(--pane);
+  border-top: 1px solid var(--separator);
+}
+
+.platform-windows .modal-footer .btn {
+  flex: 1 1 0;
+  min-height: 32px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* GNOME (libadwaita) */
+.platform-linux .modal {
+  background-color: rgba(0, 0, 0, 0.4);
+}
+
+.platform-linux .modal-content {
+  border-radius: 15px;
+  background: var(--window);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.platform-linux .modal-header {
+  justify-content: center;
+  position: relative;
+  padding: 14px 48px 6px;
+  border-bottom: none;
+}
+
+.platform-linux .modal-title {
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.platform-linux .modal-close {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--hover);
+  font-size: 18px;
+}
+
+.platform-linux .modal-body {
+  padding: 10px 24px 18px;
+  font-size: 14px;
+}
+
+.platform-linux .modal-footer {
+  padding: 0 24px 24px;
+  border-top: none;
+  gap: 12px;
+}
+
+.platform-linux .modal-footer .btn {
+  flex: 1 1 0;
+  min-height: 36px;
+  border-radius: 9px;
+  border: none;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.platform-linux .modal-footer .btn-secondary {
+  background: var(--pressed);
+}
+
+/* Hotkey dialog options read as links on macOS and Windows, and as a
+   grouped list on GNOME. */
+.platform-macos .hk-options,
+.platform-windows .hk-options {
+  gap: 16px;
+}
+
+.platform-macos .hk-option,
+.platform-windows .hk-option {
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+}
+
+.platform-macos .hk-option:hover:not(:disabled),
+.platform-windows .hk-option:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+.platform-linux .hk-options {
+  flex-direction: column;
+  gap: 0;
+  border-radius: 12px;
+  background: var(--pane);
+  border: 1px solid var(--separator);
+  overflow: hidden;
+}
+
+.platform-linux .hk-option {
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+}
+
+.platform-linux .hk-option + .hk-option {
+  border-top: 1px solid var(--separator);
+}
+
+/* The macOS setup dialog is an alert: equal-width capsule buttons */
+.platform-macos .modal-setup .modal-footer {
+  background: none;
+  padding: 0 20px 20px;
+}
+
+.platform-macos .modal-setup .modal-content {
+  max-width: 340px;
+}
+
+.platform-macos .modal-setup .modal-footer .btn {
+  flex: 1 1 0;
+}
+
+.platform-macos .modal-setup .setup-body h2 {
+  font-size: 13px;
+}
+
+.platform-macos .modal-setup .setup-text {
+  font-size: 12px;
 }

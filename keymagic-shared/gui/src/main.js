@@ -406,8 +406,9 @@ window.removeKeyboard = async function(keyboardId) {
   if (!keyboard) return;
   
   const confirmed = await showConfirmDialog(
-    'Remove Keyboard',
-    `Are you sure you want to remove "${keyboard.name}"?`
+    `Remove “${keyboard.name}”?`,
+    'You can add it again later from its .km2 file.',
+    { okLabel: 'Remove' }
   );
   
   if (confirmed) {
@@ -879,14 +880,25 @@ window.hideModal = function() {
 }
 
 
-async function showConfirmDialog(title, message) {
+// Yes/no questions use the system's own dialog (an alert on macOS, a task
+// dialog on Windows, a GTK dialog on Linux). The in-page modal is only a
+// fallback for when the dialog plugin isn't there.
+async function showConfirmDialog(title, message, { okLabel = 'OK', cancelLabel = 'Cancel', kind = 'warning' } = {}) {
+  const dialog = window.__TAURI__?.dialog;
+  if (dialog?.ask) {
+    try {
+      return await dialog.ask(message, { title, kind, okLabel, cancelLabel });
+    } catch (error) {
+      console.error('Native dialog failed, using the in-page one:', error);
+    }
+  }
   return new Promise(resolve => {
     showModal(
       title,
       `<p>${escapeHtml(message)}</p>`,
       `
-        <button class="btn btn-secondary" onclick="hideModal(); window.confirmResolve(false);">Cancel</button>
-        <button class="btn btn-primary" onclick="hideModal(); window.confirmResolve(true);">Confirm</button>
+        <button class="btn btn-secondary" onclick="hideModal(); window.confirmResolve(false);">${escapeHtml(cancelLabel)}</button>
+        <button class="btn btn-primary" onclick="hideModal(); window.confirmResolve(true);">${escapeHtml(okLabel)}</button>
       `
     );
     window.confirmResolve = resolve;
@@ -1144,7 +1156,7 @@ window.configureHotkey = function(keyboardId) {
   const defaultCaps = defaultHotkeyLabels(keyboard);
   modal.classList.add('modal-compact', 'modal-hotkey');
   showModal(
-    'Hotkey',
+    `Hotkey for ${keyboard.name}`,
     `
       <p class="hk-intro">Press it anywhere to switch to <strong>${escapeHtml(keyboard.name)}</strong>.</p>
       <button type="button" class="hk-field" id="hk-field" aria-label="Hotkey for ${escapeHtml(keyboard.name)}. Press a new shortcut to change it.">
@@ -1777,8 +1789,9 @@ window.reinstallIMK = async function() {
 window.uninstallIMK = async function() {
   // Confirm before uninstalling
   const confirmed = await showConfirmDialog(
-    'Uninstall Input Method?',
-    'This will remove the KeyMagic Input Method component. You won\'t be able to type using KeyMagic until it\'s reinstalled. Are you sure you want to continue?'
+    'Uninstall the KeyMagic input method?',
+    'You won\'t be able to type with KeyMagic in any app until you install it again from Settings.',
+    { okLabel: 'Uninstall' }
   );
   
   if (!confirmed) return;
@@ -2871,7 +2884,7 @@ async function setupGuideContent() {
         + guideStep(2, 'Switch to KeyMagic',
           `Click the input menu in the menu bar and choose <em>KeyMagic3</em>, or press ${kbd('⌃', 'Space')} (or the ${kbd('🌐')} key) to move between input sources.`)
         + chooseKeyboard,
-      action: '<button class="btn btn-primary" onclick="hideModal(); openInputSourcesSettings();">Open Keyboard Settings</button>',
+      action: '<button class="btn btn-secondary" onclick="hideModal(); openInputSourcesSettings();">Open Keyboard Settings</button>',
     };
   }
 
@@ -2883,7 +2896,7 @@ async function setupGuideContent() {
         + guideStep(2, 'Switch to KeyMagic',
           `Press ${kbd('Super', 'Space')}, or click the input indicator in the top bar and choose <em>Other (KeyMagic 3)</em>.`)
         + chooseKeyboard,
-      action: '<button class="btn btn-primary" onclick="hideModal(); openLinuxKeyboardSettings();">Open Keyboard Settings</button>',
+      action: '<button class="btn btn-secondary" onclick="hideModal(); openLinuxKeyboardSettings();">Open Keyboard Settings</button>',
     };
   }
 
@@ -2914,7 +2927,7 @@ window.showSetupGuide = async function() {
   showModal(
     'Type with KeyMagic',
     `${guide.status}${guideIllustration(platformInfo ? platformInfo.os : 'windows')}<ol class="guide-steps">${guide.steps}</ol>`,
-    `${guide.action}<button class="btn btn-secondary" onclick="hideModal()">Done</button>`
+    `${guide.action}<button class="btn btn-primary" onclick="hideModal()">Done</button>`
   );
 };
 
