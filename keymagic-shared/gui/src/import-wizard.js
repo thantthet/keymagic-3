@@ -144,8 +144,15 @@ async function closeWizard() {
   } catch (error) {
     console.error('Failed to clear first run flag:', error);
   }
+  // Hide first and let WebKit finish drawing before the window goes away:
+  // closing a window from its own page while a frame is still being
+  // committed crashed the app on macOS (EXC_BAD_ACCESS in
+  // RemoteLayerTreeDrawingAreaProxyMac::didCommitLayerTree).
+  const win = getCurrentWebviewWindow();
   try {
-    await getCurrentWebviewWindow().close();
+    await win.hide();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await win.close();
   } catch (error) {
     console.error('Failed to close window:', error);
     window.close();
