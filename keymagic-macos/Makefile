@@ -61,7 +61,8 @@ build-swift: build-core
 		src/swift/MacHotkey.swift \
 		src/swift/KMInputController.swift \
 		src/swift/KeycodeMapping.swift \
-		src/swift/KMConfiguration.swift
+		src/swift/KMConfiguration.swift \
+		src/swift/KMUpdateCheck.swift
 	
 	# Build for arm64
 	@echo "Building Swift for arm64..."
@@ -81,7 +82,8 @@ build-swift: build-core
 		src/swift/MacHotkey.swift \
 		src/swift/KMInputController.swift \
 		src/swift/KeycodeMapping.swift \
-		src/swift/KMConfiguration.swift
+		src/swift/KMConfiguration.swift \
+		src/swift/KMUpdateCheck.swift
 	
 	# Create universal binary
 	@echo "Creating universal binary..."

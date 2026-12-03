@@ -515,6 +515,65 @@ keymagic_engine_process_key_event(IBusEngine* ibus_engine, guint keyval,
 }
 
 /**
+ * Start the configurator in the background to check for updates, once a day.
+ *
+ * The configurator does the check and opens a window only when there is a newer
+ * version; this only decides when to start it. It reads check_for_updates and
+ * last_update_check (milliseconds since the Unix epoch, as a string), which the
+ * configurator saves after each successful check. If the configurator is already
+ * open, it hands the flag to the running copy, which checks instead.
+ */
+#define UPDATE_CHECK_THROTTLE_US  (G_GINT64_CONSTANT(60) * 60 * G_USEC_PER_SEC)
+#define UPDATE_CHECK_INTERVAL_MS  (G_GINT64_CONSTANT(24) * 60 * 60 * 1000)
+
+static void
+keymagic_engine_start_update_check_if_due(KeyMagicEngine* engine)
+{
+    /* Look at the config at most once an hour, however often focus changes */
+    static gint64 last_look = 0;
+    gint64 now_mono = g_get_monotonic_time();
+    if (last_look != 0 && now_mono - last_look < UPDATE_CHECK_THROTTLE_US) {
+        return;
+    }
+    last_look = now_mono;
+
+    if (!engine->config_path) {
+        return;
+    }
+    gboolean due = TRUE;
+    KeyMagicConfig* config = keymagic_config_load(engine->config_path);
+    if (config) {
+        if (!config->check_for_updates) {
+            due = FALSE;
+        } else if (config->last_update_check) {
+            gchar* end = NULL;
+            gint64 last_ms = g_ascii_strtoll(config->last_update_check, &end, 10);
+            gint64 now_ms = g_get_real_time() / 1000;
+            /* A time in the future means the clock was set back; check rather than wait */
+            if (end != config->last_update_check && last_ms <= now_ms
+                && now_ms - last_ms < UPDATE_CHECK_INTERVAL_MS) {
+                due = FALSE;
+            }
+        }
+        keymagic_config_free(config);
+    }
+    if (!due) {
+        return;
+    }
+
+    g_debug("%s: Starting the update check", LOG_TAG);
+    GError* error = NULL;
+    gchar* argv[] = { (gchar*)"keymagic3-gui", (gchar*)"--check-for-updates", NULL };
+    if (!g_spawn_async(NULL, argv, NULL,
+                       G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                       NULL, NULL, NULL, &error)) {
+        g_warning("%s: Couldn't start the update check: %s",
+                  LOG_TAG, error ? error->message : "Unknown error");
+        g_clear_error(&error);
+    }
+}
+
+/**
  * Focus in - engine becomes active
  */
 static void
@@ -532,6 +591,8 @@ keymagic_engine_focus_in(IBusEngine* ibus_engine)
         keymagic_ffi_reset_engine(engine->km_engine);
     }
     
+    keymagic_engine_start_update_check_if_due(engine);
+
     /* Call parent method */
     IBUS_ENGINE_CLASS(keymagic_engine_parent_class)->focus_in(ibus_engine);
 }

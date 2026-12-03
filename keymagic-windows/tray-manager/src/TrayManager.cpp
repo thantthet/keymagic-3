@@ -151,6 +151,10 @@ LRESULT TrayManager::HandleMessage(HWND hWnd, UINT message, WPARAM wParam, LPARA
                     OutputDebugStringW(L"TrayManager: Not hiding - mouse is still over tray area\n");
                 }
             }
+            else if (wParam == TIMER_UPDATE_CHECK) {
+                SetTimer(hWnd, TIMER_UPDATE_CHECK, UPDATE_CHECK_POLL_MS, nullptr);
+                CheckForUpdatesIfDue();
+            }
             return 0;
     }
     
@@ -198,6 +202,8 @@ bool TrayManager::Initialize() {
         return false;
     }
     
+    SetTimer(m_hWnd, TIMER_UPDATE_CHECK, UPDATE_CHECK_FIRST_MS, nullptr);
+
     // Check initial state
     if (m_profileMonitor->IsKeyMagicActive()) {
         m_currentKeyboardId = m_registryMonitor->GetDefaultKeyboard();
@@ -208,6 +214,10 @@ bool TrayManager::Initialize() {
 }
 
 void TrayManager::Cleanup() {
+    if (m_hWnd) {
+        KillTimer(m_hWnd, TIMER_UPDATE_CHECK);
+    }
+
     // Kill any pending timer
     if (m_hideTimerId && m_hWnd) {
         KillTimer(m_hWnd, m_hideTimerId);
@@ -483,6 +493,84 @@ void TrayManager::UpdateTrayIcon() {
 
 bool TrayManager::IsAnyTipActive() const {
     return !m_activeTipProcesses.empty();
+}
+
+std::wstring TrayManager::GetKeyMagicAppPath() const {
+    wchar_t exePath[MAX_PATH];
+    if (GetModuleFileNameW(nullptr, exePath, MAX_PATH) == 0) {
+        return L"";
+    }
+    wchar_t* lastSlash = wcsrchr(exePath, L'\\');
+    if (lastSlash) {
+        *lastSlash = L'\0';
+    }
+    std::wstring path = std::wstring(exePath) + L"\\keymagic.exe";
+    DWORD attrib = GetFileAttributesW(path.c_str());
+    if (attrib == INVALID_FILE_ATTRIBUTES || (attrib & FILE_ATTRIBUTE_DIRECTORY)) {
+        return L"";
+    }
+    return path;
+}
+
+void TrayManager::CheckForUpdatesIfDue() {
+    // The configurator saves these: CheckForUpdates (DWORD, on unless 0) and
+    // LastUpdateCheck (milliseconds since the Unix epoch, as a string).
+    DWORD checkForUpdates = 1;
+    wchar_t lastCheck[32] = {};
+    HKEY hKey;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\KeyMagic\\Settings", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        DWORD size = sizeof(checkForUpdates);
+        DWORD type = 0;
+        if (RegQueryValueExW(hKey, L"CheckForUpdates", nullptr, &type,
+                             reinterpret_cast<BYTE*>(&checkForUpdates), &size) != ERROR_SUCCESS || type != REG_DWORD) {
+            checkForUpdates = 1;
+        }
+        size = sizeof(lastCheck) - sizeof(wchar_t);
+        if (RegQueryValueExW(hKey, L"LastUpdateCheck", nullptr, &type,
+                             reinterpret_cast<BYTE*>(lastCheck), &size) != ERROR_SUCCESS || type != REG_SZ) {
+            lastCheck[0] = L'\0';
+        }
+        RegCloseKey(hKey);
+    }
+    if (checkForUpdates == 0) {
+        return;
+    }
+
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER t;
+    t.LowPart = ft.dwLowDateTime;
+    t.HighPart = ft.dwHighDateTime;
+    // FILETIME counts 100 ns steps from 1601; the Unix epoch is 11644473600 s later.
+    unsigned long long nowMs = (t.QuadPart - 116444736000000000ULL) / 10000ULL;
+
+    wchar_t* end = nullptr;
+    unsigned long long lastMs = wcstoull(lastCheck, &end, 10);
+    bool hasLast = end != lastCheck;
+    // A time in the future means the clock was set back; check rather than wait.
+    if (hasLast && lastMs <= nowMs && nowMs - lastMs < UPDATE_CHECK_INTERVAL_MS) {
+        return;
+    }
+
+    std::wstring appPath = GetKeyMagicAppPath();
+    if (appPath.empty()) {
+        OutputDebugStringW(L"TrayManager: keymagic.exe not found; skipping the update check\n");
+        return;
+    }
+
+    // keymagic.exe opens no main window with this flag. If it is already open, it
+    // hands the flag to the running copy, which checks instead.
+    OutputDebugStringW(L"TrayManager: Starting the update check\n");
+    std::wstring dir = appPath.substr(0, appPath.find_last_of(L'\\'));
+    SHELLEXECUTEINFOW sei = {};
+    sei.cbSize = sizeof(SHELLEXECUTEINFOW);
+    sei.lpFile = appPath.c_str();
+    sei.lpParameters = L"--check-for-updates";
+    sei.lpDirectory = dir.c_str();
+    sei.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&sei)) {
+        OutputDebugStringW((L"TrayManager: Couldn't start the update check, error: " + std::to_wstring(GetLastError()) + L"\n").c_str());
+    }
 }
 
 void TrayManager::LaunchKeyMagicApp() {

@@ -255,6 +255,22 @@ public class KMConfiguration {
         saveConfig()
     }
     
+    // MARK: - Update Check
+
+    private struct GeneralOnly: Decodable {
+        var general: GeneralConfig
+    }
+
+    /// Whether automatic update checks are on and when the last one ran, read fresh from
+    /// disk because the configurator writes them while this process keeps its own copy.
+    public func readGeneralSettings() -> (checkForUpdates: Bool, lastUpdateCheck: String?) {
+        guard let data = try? Data(contentsOf: configPath),
+              let decoded = try? PropertyListDecoder().decode(GeneralOnly.self, from: data) else {
+            return (true, nil)
+        }
+        return (decoded.general.checkForUpdates, decoded.general.lastUpdateCheck)
+    }
+
     // MARK: - Keyboard File Management
     public func getKeyboardPath(for keyboardId: String) -> String? {
         // First check if there's a matching installed keyboard

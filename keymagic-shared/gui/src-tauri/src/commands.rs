@@ -102,7 +102,7 @@ static WINDOW_BACKDROP: std::sync::OnceLock<&'static str> = std::sync::OnceLock:
 
 /// Puts Mica behind the main window on Windows 11 (build 22000 and later).
 #[cfg(target_os = "windows")]
-pub fn apply_window_backdrop(app: &tauri::App) {
+pub fn apply_window_backdrop(window: &tauri::WebviewWindow) {
     use tauri::window::{Effect, EffectsBuilder};
     use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
@@ -115,9 +115,6 @@ pub fn apply_window_backdrop(app: &tauri::App) {
     if build < 22000 {
         return;
     }
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
     match window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build()) {
         Ok(()) => {
             let _ = WINDOW_BACKDROP.set("mica");
@@ -599,6 +596,26 @@ pub fn set_update_remind_after(state: State<AppState>, value: Option<String>) ->
         .load_config()
         .map_err(|e| e.to_string())?;
     config.general.update_remind_after = value;
+    state.get_platform()
+        .save_config(&config)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether KeyMagic checks for updates by itself once a day
+#[tauri::command]
+pub fn get_auto_update_check(state: State<AppState>) -> Result<bool, String> {
+    let config = state.get_platform()
+        .load_config()
+        .map_err(|e| e.to_string())?;
+    Ok(config.general.check_for_updates)
+}
+
+#[tauri::command]
+pub fn set_auto_update_check(state: State<AppState>, enabled: bool) -> Result<(), String> {
+    let mut config = state.get_platform()
+        .load_config()
+        .map_err(|e| e.to_string())?;
+    config.general.check_for_updates = enabled;
     state.get_platform()
         .save_config(&config)
         .map_err(|e| e.to_string())

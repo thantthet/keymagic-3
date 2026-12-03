@@ -833,6 +833,8 @@ class KMInputController: IMKInputController {
         
         // Clear any existing composition
         clearMarkedText(client: client)
+
+        KMUpdateCheck.startIfDue()
     }
     
     override func deactivateServer(_ sender: Any!) {

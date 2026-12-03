@@ -3,6 +3,7 @@ mod core;
 mod hotkey;
 mod platform;
 mod updater;
+mod auto_update;
 mod app_enumerator;
 
 #[cfg(target_os = "macos")]
@@ -28,12 +29,27 @@ use core::KeyboardManager;
 use hotkey::HotkeyManager;
 use platform::create_platform;
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
+use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .setup(|app| {
+    let background = std::env::args().any(|arg| arg == auto_update::CHECK_FLAG);
+
+    #[allow(unused_mut)]
+    let mut app = tauri::Builder::default()
+        // Registered first, so a second launch hands over its arguments and exits
+        // before doing anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg| arg == auto_update::CHECK_FLAG) {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    auto_update::check_if_due(&app).await;
+                });
+            } else {
+                show_main_window(app);
+            }
+        }))
+        .setup(move |app| {
             // Setup logging
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -101,40 +117,13 @@ pub fn run() {
                 }
             }
             
-            app.handle().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                // If another instance tries to start, focus our window
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }))?;
-            
-            
-            #[cfg(target_os = "windows")]
-            commands::apply_window_backdrop(app);
+            // In background mode there's no main window: check, show the update window
+            // if there is one, then quit.
+            if !background {
+                create_main_window(app.handle())?;
+            }
+            auto_update::start(app.handle(), background);
 
-            // Check for updates on startup (async)
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                // Wait a bit for the app to fully initialize
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                
-                // Check for updates silently
-                match crate::updater::check_for_updates_async().await {
-                    Ok(update_info) => {
-                        if update_info.update_available {
-                            // Emit event to notify UI about available update
-                            if let Some(window) = app_handle.get_webview_window("main") {
-                                let _ = window.emit("update_available", update_info);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        log::error!("Failed to check for updates on startup: {}", e);
-                    }
-                }
-            });
-            
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -177,6 +166,8 @@ pub fn run() {
             commands::set_enabled_languages,
             commands::apply_language_changes_elevated,
             commands::check_for_update,
+            commands::get_auto_update_check,
+            commands::set_auto_update_check,
             commands::convert_kms_to_km2,
             commands::validate_kms_file,
             commands::convert_kms_file,
@@ -207,8 +198,53 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             ibus_config::check_ibus_installed,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    // Must be set before the event loop starts: setup runs only once the app has
+    // finished launching, by which time it has already taken a place in the Dock.
+    #[cfg(target_os = "macos")]
+    if background {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
+
+    app.run(|_, _| {});
+}
+
+/// Creates the main window from its entry in tauri.conf.json, where it is set not to
+/// open by itself so a background update check can run without it.
+fn create_main_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .expect("tauri.conf.json has no main window");
+    // The bundle starts without a Dock icon (LSUIElement) so a background check shows
+    // none; the main window brings it back, along with the menu bar.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Regular)?;
+    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    #[cfg(target_os = "windows")]
+    commands::apply_window_backdrop(&window);
+    let _ = window.set_focus();
+    Ok(window)
+}
+
+/// Brings the main window forward, opening it if the configurator was started for a
+/// background update check.
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    if let Err(e) = create_main_window(app) {
+        log::error!("Couldn't open the main window: {}", e);
+    }
 }
 
 /// Update language profiles when running with elevated privileges
