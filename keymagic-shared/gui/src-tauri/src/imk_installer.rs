@@ -249,10 +249,11 @@ pub async fn install_imk_bundle(app: AppHandle) -> Result<InstallResult, String>
     // Check if KeyMagic is already enabled in system
     let already_enabled = is_keymagic_enabled();
     
+    // Plain text: the windows that show it escape it.
     let message = if already_enabled {
-        "KeyMagic input method updated successfully! The update is complete and KeyMagic is ready to use.\n\nYou can continue using <strong>Control+Space</strong> to switch between input methods.".to_string()
+        "The KeyMagic input method is updated and ready to use.".to_string()
     } else {
-        "KeyMagic input method installed successfully! To complete the setup:\n\n1. Click <strong>Open System Settings</strong> below\n2. Click the <strong>+</strong> button in the Input Sources panel\n3. Type <strong>KeyMagic</strong> in the search bar\n4. Select <strong>KeyMagic3</strong> from the search results and click <strong>Add</strong>\n5. Use <strong>Control+Space</strong> to switch between input methods\n   (or click the input method icon in the menu bar)".to_string()
+        "Next, add KeyMagic to your input sources: under Text Input, click Edit…, click +, search for KeyMagic, then click Add.".to_string()
     };
     
     Ok(InstallResult {

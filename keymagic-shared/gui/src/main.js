@@ -1765,14 +1765,14 @@ window.reinstallIMK = async function() {
     if (result.success) {
       if (result.already_enabled === false) {
         // Show button to open system settings
-        const message = result.message + '<br><br><button class="btn btn-primary" onclick="openInputSourcesSettings(); hideModal();">Open System Settings</button>';
         showModal(
-          'Success',
-          message,
-          '<button class="btn btn-secondary" onclick="hideModal()">Close</button>'
+          'Input method installed',
+          `<p>${escapeHtml(result.message)}</p>`,
+          '<button class="btn btn-secondary" onclick="hideModal()">Done</button>'
+            + '<button class="btn btn-primary" onclick="openInputSourcesSettings(); hideModal();">Open Input Sources</button>'
         );
       } else {
-        showSuccess(result.message.replace(/<[^>]*>/g, ''));
+        showSuccess(result.message);
       }
     } else {
       showError(result.message);
@@ -1814,7 +1814,7 @@ window.uninstallIMK = async function() {
       if (result.requires_logout) {
         showModal(
           'Uninstall Complete', 
-          `<p>${result.message}</p>`,
+          `<p>${escapeHtml(result.message)}</p>`,
           '<button class="btn btn-primary" onclick="hideModal()">Close</button>'
         );
       } else {
