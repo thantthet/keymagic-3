@@ -22,6 +22,7 @@
         "visible": true,
         "skipTaskbar": false,
         "label": "main",
+        "create": false,
         "minWidth": 760,
         "minHeight": 480
       }

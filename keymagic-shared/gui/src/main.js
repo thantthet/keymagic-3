@@ -586,6 +586,7 @@ async function loadSettings() {
 
 // Refresh the parts of the Settings page that can change while the app runs.
 function loadSettingsPage() {
+  loadAutoUpdateSetting();
   if (!platformInfo) return;
   loadKeyboardsFolder();
   if (platformInfo.features && platformInfo.features.composition_mode) {
@@ -593,6 +594,27 @@ function loadSettingsPage() {
   }
   if (platformInfo.os === 'macos') loadIMKStatus();
   if (platformInfo.os === 'linux') loadIBusConfig();
+}
+
+// Daily update check (the configurator and the input method both honour it)
+async function loadAutoUpdateSetting() {
+  const checkbox = document.getElementById('auto-update-check');
+  try {
+    checkbox.checked = await invoke('get_auto_update_check');
+  } catch (error) {
+    console.error('Failed to load the update check setting:', error);
+  }
+}
+
+window.toggleAutoUpdateCheck = async function() {
+  const checkbox = document.getElementById('auto-update-check');
+  try {
+    await invoke('set_auto_update_check', { enabled: checkbox.checked });
+  } catch (error) {
+    console.error('Failed to save the update check setting:', error);
+    showError('Couldn\'t save the setting');
+    checkbox.checked = !checkbox.checked;
+  }
 }
 
 // Preview Window Settings
@@ -1281,7 +1303,7 @@ window.checkForUpdates = async function() {
 
     if (updateInfo.update_available) {
       statusElement.textContent = `Version ${updateInfo.latest_version} is available`;
-      await showUpdateWindow(updateInfo, true);
+      await showUpdateWindow(updateInfo);
     } else {
       const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       statusElement.textContent = `Up to date · checked at ${time}`;
@@ -1296,27 +1318,8 @@ window.checkForUpdates = async function() {
 }
 
 // Show update window
-window.showUpdateWindow = async function(updateInfo, isManualCheck = false) {
+window.showUpdateWindow = async function(updateInfo) {
   try {
-    // Only check remind later setting for automatic checks
-    if (!isManualCheck) {
-      // Check if we should show the update (remind me later logic)
-      try {
-        const remindAfterStr = await invoke('get_update_remind_after');
-        if (remindAfterStr) {
-          const remindAfter = parseInt(remindAfterStr);
-          if (!isNaN(remindAfter) && Date.now() < remindAfter) {
-            // Still in "remind later" period, don't show window
-            console.log('Update window skipped due to remind later setting');
-            return;
-          }
-        }
-      } catch (e) {
-        // If get_update_remind_after fails, continue showing the update
-        console.log('Could not check remind later setting:', e);
-      }
-    }
-    
     const { WebviewWindow } = window.__TAURI__.webviewWindow;
     
     // Create update window with unique label using timestamp
@@ -2073,13 +2076,7 @@ async function setupTrayEventListeners() {
       checkForUpdates();
     }, 100);
   });
-  
-  // Listen for update available notification
-  await listen('update_available', async (event) => {
-    const updateInfo = event.payload;
-    // Show update window directly on automatic check
-    await showUpdateWindow(updateInfo);
-  });
+
 }
 
 // Update tray menu when keyboards change

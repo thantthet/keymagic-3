@@ -46,6 +46,12 @@ private:
     
     // Launch KeyMagic GUI application
     void LaunchKeyMagicApp();
+
+    // Path to keymagic.exe next to this executable, or empty if it isn't there
+    std::wstring GetKeyMagicAppPath() const;
+
+    // Start the configurator in the background to check for updates, if a check is due
+    void CheckForUpdatesIfDue();
     
     // Check if mouse is over tray area
     bool IsMouseOverTrayArea() const;
