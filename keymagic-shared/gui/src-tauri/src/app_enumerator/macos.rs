@@ -1,7 +1,8 @@
 use anyhow::Result;
 use crate::commands::AppInfo;
 use cocoa::base::{id, nil};
-use cocoa::foundation::{NSArray, NSAutoreleasePool, NSString};
+use cocoa::base::{NO, YES};
+use cocoa::foundation::{NSAutoreleasePool, NSPoint, NSRect, NSSize, NSString};
 use objc::{class, msg_send, sel, sel_impl};
 use std::collections::HashSet;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -138,64 +139,62 @@ pub fn lookup_apps(identifiers: &[String]) -> Vec<AppInfo> {
     result
 }
 
+/// Icons are shown at about 28 points, so draw them at 64 pixels (enough
+/// for Retina) instead of encoding the image's largest representation,
+/// which for app icons is often 1024 pixels and megabytes of PNG.
+const ICON_PIXELS: i64 = 64;
+
 unsafe fn image_to_png_base64(icon: id) -> Option<String> {
     if icon == nil {
         return None;
     }
-    
-    // Get representations array
-    let representations: id = msg_send![icon, representations];
-    if representations == nil {
+
+    let device_rgb = NSString::alloc(nil).init_str("NSDeviceRGBColorSpace");
+    let rep: id = msg_send![class!(NSBitmapImageRep), alloc];
+    let rep: id = msg_send![rep,
+        initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>()
+        pixelsWide: ICON_PIXELS
+        pixelsHigh: ICON_PIXELS
+        bitsPerSample: 8i64
+        samplesPerPixel: 4i64
+        hasAlpha: YES
+        isPlanar: NO
+        colorSpaceName: device_rgb
+        bytesPerRow: 0i64
+        bitsPerPixel: 0i64];
+    let _: () = msg_send![device_rgb, release];
+    if rep == nil {
         return None;
     }
-    
-    // Try to find a bitmap representation
-    let count: usize = msg_send![representations, count];
-    for i in 0..count {
-        let rep: id = msg_send![representations, objectAtIndex: i];
-        
-        // Check if it's NSBitmapImageRep
-        let class_name: id = msg_send![rep, className];
-        let class_str = nsstring_to_string(class_name);
-        
-        if class_str.contains("NSBitmapImageRep") {
-            // Get PNG data
-            let png_data: id = msg_send![rep, representationUsingType: 4 properties: nil]; // NSBitmapImageFileTypePNG = 4
-            
-            if png_data != nil {
-                let length: usize = msg_send![png_data, length];
-                let bytes: *const u8 = msg_send![png_data, bytes];
-                
-                if !bytes.is_null() && length > 0 {
-                    let data = std::slice::from_raw_parts(bytes, length);
-                    return Some(STANDARD.encode(data));
-                }
-            }
-        }
+
+    let context: id = msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: rep];
+    if context == nil {
+        let _: () = msg_send![rep, release];
+        return None;
     }
-    
-    // Alternative: Try to get TIFF representation and convert
-    let tiff_data: id = msg_send![icon, TIFFRepresentation];
-    if tiff_data != nil {
-        // Create NSBitmapImageRep from TIFF data
-        let bitmap_class = class!(NSBitmapImageRep);
-        let bitmap: id = msg_send![bitmap_class, imageRepWithData: tiff_data];
-        
-        if bitmap != nil {
-            // Convert to PNG
-            let png_data: id = msg_send![bitmap, representationUsingType: 4 properties: nil];
-            
-            if png_data != nil {
-                let length: usize = msg_send![png_data, length];
-                let bytes: *const u8 = msg_send![png_data, bytes];
-                
-                if !bytes.is_null() && length > 0 {
-                    let data = std::slice::from_raw_parts(bytes, length);
-                    return Some(STANDARD.encode(data));
-                }
-            }
+    let _: () = msg_send![class!(NSGraphicsContext), saveGraphicsState];
+    let _: () = msg_send![class!(NSGraphicsContext), setCurrentContext: context];
+    let size = ICON_PIXELS as f64;
+    let target = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size, size));
+    let whole = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+    // NSCompositingOperationSourceOver = 2
+    let _: () = msg_send![icon, drawInRect: target fromRect: whole operation: 2usize fraction: 1.0f64];
+    let _: () = msg_send![context, flushGraphics];
+    let _: () = msg_send![class!(NSGraphicsContext), restoreGraphicsState];
+
+    // NSBitmapImageFileTypePNG = 4
+    let png_data: id = msg_send![rep, representationUsingType: 4usize properties: nil];
+    let result = if png_data != nil {
+        let length: usize = msg_send![png_data, length];
+        let bytes: *const u8 = msg_send![png_data, bytes];
+        if !bytes.is_null() && length > 0 {
+            Some(STANDARD.encode(std::slice::from_raw_parts(bytes, length)))
+        } else {
+            None
         }
-    }
-    
-    None
+    } else {
+        None
+    };
+    let _: () = msg_send![rep, release];
+    result
 }

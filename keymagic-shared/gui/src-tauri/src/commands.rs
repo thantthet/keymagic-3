@@ -978,9 +978,13 @@ pub struct AppInfo {
     pub is_running: bool,
 }
 
+// Async and on a blocking thread: a plain command runs on the main thread,
+// and listing apps (with their icons) froze every window while it ran.
 #[tauri::command]
-pub fn get_running_apps() -> Result<Vec<AppInfo>, String> {
-    crate::app_enumerator::get_running_apps()
+pub async fn get_running_apps() -> Result<Vec<AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(crate::app_enumerator::get_running_apps)
+        .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
 
