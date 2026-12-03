@@ -1648,6 +1648,22 @@ body {
   margin-top: 12px;
 }
 
+.browser-share {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.browser-share a,
+.create-tip a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.browser-share a:hover,
+.create-tip a:hover {
+  text-decoration: underline;
+}
+
 .browser-footer-spacer {
   flex: 1;
 }

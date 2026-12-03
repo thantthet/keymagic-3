@@ -156,6 +156,14 @@ languageBar.addEventListener('click', (event) => {
 
 search.addEventListener('input', render);
 
+// Links open in the system browser.
+document.addEventListener('click', (event) => {
+  const link = event.target.closest('a[target="_blank"]');
+  if (!link) return;
+  event.preventDefault();
+  invoke('plugin:opener|open_url', { url: link.href }).catch((error) => console.error('Failed to open link:', error));
+});
+
 document.getElementById('done-btn').addEventListener('click', closeCurrentWindow);
 
 // The file dialog and its follow-up live in the main window.
