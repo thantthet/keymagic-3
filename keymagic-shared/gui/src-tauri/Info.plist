@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Start without a Dock icon, so the input method's background update check
+	     (keymagic-gui --check-for-updates) doesn't flash one. Opening the main
+	     window switches the app to a regular one with a Dock icon and menu bar. -->
+	<key>LSUIElement</key>
+	<true/>
+</dict>
+</plist>

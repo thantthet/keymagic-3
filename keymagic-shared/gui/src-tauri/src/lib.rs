@@ -35,7 +35,8 @@ use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 pub fn run() {
     let background = std::env::args().any(|arg| arg == auto_update::CHECK_FLAG);
 
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut app = tauri::Builder::default()
         // Registered first, so a second launch hands over its arguments and exits
         // before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -116,11 +117,9 @@ pub fn run() {
                 }
             }
             
-            if background {
-                // No main window: check, show the update window if there is one, then quit.
-                #[cfg(target_os = "macos")]
-                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            } else {
+            // In background mode there's no main window: check, show the update window
+            // if there is one, then quit.
+            if !background {
                 create_main_window(app.handle())?;
             }
             auto_update::start(app.handle(), background);
@@ -199,8 +198,17 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             ibus_config::check_ibus_installed,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    // Must be set before the event loop starts: setup runs only once the app has
+    // finished launching, by which time it has already taken a place in the Dock.
+    #[cfg(target_os = "macos")]
+    if background {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
+
+    app.run(|_, _| {});
 }
 
 /// Creates the main window from its entry in tauri.conf.json, where it is set not to
@@ -214,9 +222,14 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .find(|w| w.label == "main")
         .cloned()
         .expect("tauri.conf.json has no main window");
+    // The bundle starts without a Dock icon (LSUIElement) so a background check shows
+    // none; the main window brings it back, along with the menu bar.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Regular)?;
     let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
     #[cfg(target_os = "windows")]
     commands::apply_window_backdrop(&window);
+    let _ = window.set_focus();
     Ok(window)
 }
 
@@ -229,13 +242,8 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    #[cfg(target_os = "macos")]
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-    match create_main_window(app) {
-        Ok(window) => {
-            let _ = window.set_focus();
-        }
-        Err(e) => log::error!("Couldn't open the main window: {}", e),
+    if let Err(e) = create_main_window(app) {
+        log::error!("Couldn't open the main window: {}", e);
     }
 }
 
