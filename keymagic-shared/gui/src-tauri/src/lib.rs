@@ -4,6 +4,7 @@ mod hotkey;
 mod platform;
 mod updater;
 mod auto_update;
+mod catalog;
 mod app_enumerator;
 
 #[cfg(target_os = "macos")]
@@ -173,6 +174,8 @@ pub fn run() {
             commands::convert_kms_file,
             commands::get_running_apps,
             commands::lookup_apps,
+            catalog::get_keyboard_catalog,
+            catalog::install_catalog_keyboard,
             commands::compile_kms_preview,
             commands::file_modified_ms,
             commands::install_kms,

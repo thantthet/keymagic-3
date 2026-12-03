@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" class="window-page">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Browse Keyboards</title>
+    <script type="module" src="/keyboard-browser.js" defer></script>
+    <script src="/js/no-context-menu.js"></script>
+  </head>
+  <body>
+    <header class="window-header">
+      <h1>Browse Keyboards</h1>
+      <p>Keyboards from the KeyMagic keyboard collection. Each one is checked before it's installed.</p>
+    </header>
+
+    <main class="picker-body">
+      <div class="field-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="kb-search" class="field" placeholder="Search keyboards" autocomplete="off" spellcheck="false" aria-label="Search keyboards">
+      </div>
+
+      <div class="browser-languages" id="kb-languages" role="group" aria-label="Language" hidden></div>
+
+      <div class="picker-list browser-list" id="kb-list" role="list" aria-label="Keyboards" aria-live="polite">
+        <div class="picker-empty"><span class="spinner" aria-hidden="true"></span>Loading keyboards…</div>
+      </div>
+    </main>
+
+    <footer class="window-footer browser-footer">
+      <button type="button" class="btn btn-secondary" id="add-file-btn">Add from File…</button>
+      <span class="browser-footer-spacer"></span>
+      <button type="button" class="btn btn-primary" id="done-btn">Done</button>
+    </footer>
+  </body>
+</html>

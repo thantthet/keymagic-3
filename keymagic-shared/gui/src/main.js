@@ -217,7 +217,7 @@ function renderKeyboardList() {
     keyboardList.innerHTML = `
       <div class="kb-empty">
         <p>No keyboards yet</p>
-        <p>Click Add to install a keyboard (.km2) file.</p>
+        <p>Click Add to choose from the KeyMagic keyboard collection, or to add a keyboard (.km2) file.</p>
       </div>
     `;
   } else {
@@ -507,8 +507,24 @@ function setupEventListeners() {
     }
   });
 
-  // Add keyboard
-  addKeyboardBtn.addEventListener('click', async () => {
+  // Add keyboard: browse the keyboard collection (with Add from File… there)
+  addKeyboardBtn.addEventListener('click', openKeyboardBrowser);
+
+  
+
+  
+  // Modal event listeners
+  modal.querySelector('.modal-close').addEventListener('click', hideModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) {
+      hideModal();
+    }
+  });
+}
+
+
+// Add a keyboard from a .km2 file the person picks.
+async function addKeyboardFromFile() {
     try {
       // Use the invoke command to call the dialog through Tauri
       const selected = await invoke('plugin:dialog|open', {
@@ -557,20 +573,34 @@ function setupEventListeners() {
       console.error('Failed to open file dialog:', error);
       showError('Failed to open file dialog');
     }
-  });
-
-  
-
-  
-  // Modal event listeners
-  modal.querySelector('.modal-close').addEventListener('click', hideModal);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) {
-      hideModal();
-    }
-  });
 }
 
+// The Browse Keyboards window: the online keyboard collection.
+async function openKeyboardBrowser() {
+  try {
+    const { WebviewWindow } = window.__TAURI__.webviewWindow;
+    const existing = await WebviewWindow.getByLabel('keyboard-browser');
+    if (existing) {
+      await existing.setFocus();
+      return;
+    }
+    new WebviewWindow('keyboard-browser', {
+      url: 'keyboard-browser.html',
+      title: 'Browse Keyboards',
+      width: 600,
+      height: 640,
+      minWidth: 460,
+      minHeight: 420,
+      center: true,
+      resizable: true,
+      maximizable: false,
+      minimizable: false,
+    });
+  } catch (error) {
+    console.error('Failed to open Browse Keyboards:', error);
+    showError('Failed to open Browse Keyboards: ' + error);
+  }
+}
 
 // Settings
 async function loadSettings() {
@@ -1980,7 +2010,10 @@ async function init() {
   listen('keyboards-imported', async (event) => {
     console.log('Keyboards imported event received:', event);
     await loadKeyboards();
+    await updateTrayMenu();
   });
+
+  listen('add-keyboard-from-file', () => addKeyboardFromFile());
   
   // Listen for open keyboard file events (when .km2 file is opened)
   listen('open-keyboard-file', async (event) => {
