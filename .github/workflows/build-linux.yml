@@ -28,6 +28,10 @@ jobs:
     
     runs-on: ${{ matrix.os }}
     name: Linux ${{ matrix.arch }}
+    permissions:
+      contents: read
+      id-token: write      # Sigstore signing for the attestation
+      attestations: write  # Store the attestation on the repo
     
     steps:
       - name: Checkout code
@@ -151,6 +155,16 @@ jobs:
           rm -f /tmp/rpm-passphrase.txt
         env:
           GPG_TTY: $(tty)
+      
+      # Attest the GPG-signed packages exactly as they are published.
+      # Verify with: gh attestation verify <file> --repo thantthet/keymagic-3
+      - name: Attest build provenance
+        if: inputs.sign
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            keymagic-ibus/dist/keymagic3_${{ inputs.version }}_${{ matrix.arch }}.deb
+            keymagic-ibus/dist/keymagic3-*.rpm
       
       - name: Upload Debian package
         uses: actions/upload-artifact@v4

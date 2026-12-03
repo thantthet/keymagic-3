@@ -305,6 +305,11 @@ jobs:
     if: ${{ !cancelled() && inputs.sign && needs.build-installer.result == 'success' }}
     runs-on: windows-latest
     name: Sign Final Installer
+    permissions:
+      contents: read
+      actions: read        # SignPath reads the uploaded artifact
+      id-token: write      # Sigstore signing for the attestation
+      attestations: write  # Store the attestation on the repo
     
     steps:
       - name: Download unsigned installer
@@ -338,6 +343,13 @@ jobs:
           github-artifact-id: '${{ steps.upload-installer.outputs.artifact-id }}'
           wait-for-completion: true
           output-artifact-directory: './signed-installer/'
+      
+      # Attest the SignPath-signed installer exactly as it is published.
+      # Verify with: gh attestation verify <file> --repo thantthet/keymagic-3
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ./signed-installer/KeyMagic3-Setup-*.exe
       
       - name: Upload signed installer
         uses: actions/upload-artifact@v4

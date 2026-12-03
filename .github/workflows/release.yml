@@ -38,6 +38,12 @@ jobs:
 
   build-windows:
     needs: prepare
+    # Called workflows can only use permissions granted here.
+    permissions:
+      contents: read
+      actions: read        # SignPath reads uploaded artifacts (Windows)
+      id-token: write      # Sigstore signing for build provenance attestations
+      attestations: write
     uses: ./.github/workflows/build-windows.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
@@ -46,6 +52,12 @@ jobs:
 
   build-linux:
     needs: prepare
+    # Called workflows can only use permissions granted here.
+    permissions:
+      contents: read
+      actions: read        # SignPath reads uploaded artifacts (Windows)
+      id-token: write      # Sigstore signing for build provenance attestations
+      attestations: write
     uses: ./.github/workflows/build-linux.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
@@ -54,6 +66,12 @@ jobs:
 
   build-macos:
     needs: prepare
+    # Called workflows can only use permissions granted here.
+    permissions:
+      contents: read
+      actions: read        # SignPath reads uploaded artifacts (Windows)
+      id-token: write      # Sigstore signing for build provenance attestations
+      attestations: write
     uses: ./.github/workflows/build-macos.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
