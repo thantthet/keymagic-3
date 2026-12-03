@@ -14,6 +14,8 @@
         g_debug("%s: Calling keymagic_engine_process_key with params: [REDACTED]", LOG_TAG)
     #define LOG_FFI_RESULT(text, composing_text, is_processed, action_type, delete_count) \
         g_debug("%s: Process key result - [REDACTED]", LOG_TAG)
+    #define LOG_FFI_TEXT(label, text) \
+        g_debug("%s: %s: [REDACTED]", LOG_TAG, label)
 #else
     /* Debug build - show full information */
     #define LOG_FFI_PARAMS(km_keycode, keyval, character, shift, ctrl, alt, caps_lock) \
@@ -35,6 +37,8 @@
                 is_processed ? "TRUE" : "FALSE", \
                 action_type, \
                 delete_count)
+    #define LOG_FFI_TEXT(label, text) \
+        g_debug("%s: %s: %s", LOG_TAG, label, (text) ? (text) : "(null)")
 #endif
 
 /**
@@ -171,8 +175,7 @@ keymagic_ffi_process_key(EngineHandle* engine, guint keyval, guint keycode,
             result->composing_text = NULL;
         }
         
-        g_debug("%s: Returning unprocessed with composing text: %s", LOG_TAG, 
-                result->composing_text ? result->composing_text : "(null)");
+        LOG_FFI_TEXT("Returning unprocessed with composing text", result->composing_text);
         
         return KEYMAGIC_RESULT_SUCCESS;
     }
@@ -290,7 +293,7 @@ keymagic_ffi_set_composing_text(EngineHandle* engine, const gchar* text)
     
     const char* text_to_set = text ? text : "";
     
-    g_debug("%s: Setting composing text: %s", LOG_TAG, text_to_set);
+    LOG_FFI_TEXT("Setting composing text", text_to_set);
     
     int result = keymagic_engine_set_composition(engine, text_to_set);
     if (result != 0) {
