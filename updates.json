@@ -3,76 +3,76 @@
   "platforms": {
     "windows": {
       "x86_64": {
-        "version": "0.0.12",
-        "releaseDate": "2026-11-30T13:04:18Z",
+        "version": "1.0.0",
+        "releaseDate": "2026-12-03T09:42:28Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/KeyMagic3-Setup-0.0.12.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-Setup-1.0.0.exe",
         "signature": "",
-        "size": 7946360,
-        "sha256": "c18ab5842db5ff27c920825cfacb1ec3aafd912ed9e8b9e1efde9a9a738f57c5"
+        "size": 7469760,
+        "sha256": "979fcc89b2771b0f9a67ae7656a1da0c80f87d5897f2332716a4f220e1072a9f"
       },
       "aarch64": {
-        "version": "0.0.12",
-        "releaseDate": "2026-11-30T13:04:18Z",
+        "version": "1.0.0",
+        "releaseDate": "2026-12-03T09:42:28Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/KeyMagic3-Setup-0.0.12.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-Setup-1.0.0.exe",
         "signature": "",
-        "size": 7946360,
-        "sha256": "c18ab5842db5ff27c920825cfacb1ec3aafd912ed9e8b9e1efde9a9a738f57c5"
+        "size": 7469760,
+        "sha256": "979fcc89b2771b0f9a67ae7656a1da0c80f87d5897f2332716a4f220e1072a9f"
       }
     },
     "macos": {
       "x86_64": {
-        "version": "0.0.12",
-        "releaseDate": "2026-11-30T13:04:18Z",
+        "version": "1.0.0",
+        "releaseDate": "2026-12-03T09:42:28Z",
         "minimumSystemVersion": "10.15",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/KeyMagic3-0.0.12.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-1.0.0.dmg",
         "signature": "",
-        "size": 10209799,
-        "sha256": "ae33730e7179b92260a07f892eae93f9ba453cfc2af7fd19d58a6b64916c3841"
+        "size": 9779131,
+        "sha256": "17153e5a0668204db4a6804bfad9147c2181598b848a8d1070cc78d25977ceb1"
       },
       "aarch64": {
-        "version": "0.0.12",
-        "releaseDate": "2026-11-30T13:04:18Z",
+        "version": "1.0.0",
+        "releaseDate": "2026-12-03T09:42:28Z",
         "minimumSystemVersion": "11.0",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/KeyMagic3-0.0.12.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-1.0.0.dmg",
         "signature": "",
-        "size": 10209799,
-        "sha256": "ae33730e7179b92260a07f892eae93f9ba453cfc2af7fd19d58a6b64916c3841"
+        "size": 9779131,
+        "sha256": "17153e5a0668204db4a6804bfad9147c2181598b848a8d1070cc78d25977ceb1"
       }
     },
     "linux": {
       "aarch64": {
-        "version": "0.0.12",
-        "releaseDate": "2026-11-30T13:04:18Z",
+        "version": "1.0.0",
+        "releaseDate": "2026-12-03T09:42:28Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/keymagic3-0.0.12-1.aarch64.rpm",
-            "size": 5839222,
-            "sha256": "3cc9704874126b0fe21cc180d4ce17ac122e97b3d225ce9f6992d7a5e0842015"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3-1.0.0-1.aarch64.rpm",
+            "size": 5634080,
+            "sha256": "4f9ff1a7004419cd6cbee464e219e4d6dc7be4b177ab07ccf9f09fbe52cb333f"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/keymagic3_0.0.12_arm64.deb",
-            "size": 5069042,
-            "sha256": "fad2c17234df448ec945f7e12e9ea6ceb2b6e6c1ecfd905f7be71054c9c9a207"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3_1.0.0_arm64.deb",
+            "size": 4841150,
+            "sha256": "d0cd55350f3a81fc8d8a1066386fde8f664a0884dff7e4185e76c37c00ba9d91"
           }
         }
       },
       "x86_64": {
-        "version": "0.0.12",
-        "releaseDate": "2026-11-30T13:04:18Z",
+        "version": "1.0.0",
+        "releaseDate": "2026-12-03T09:42:28Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/keymagic3-0.0.12-1.x86_64.rpm",
-            "size": 4924834,
-            "sha256": "6c7f6acadcedda28bf388fbea586b98541332926eed16ec90c4abc8f2a76dde8"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3-1.0.0-1.x86_64.rpm",
+            "size": 4710596,
+            "sha256": "56464cdde48b4d65295440b9408a9f1428bb49c43e8a834b963ec9c570063ba2"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v0.0.12/keymagic3_0.0.12_amd64.deb",
-            "size": 4689598,
-            "sha256": "a96d324c8114b1082882a7a96b9b833e7855b5b0fdba0b3061559f993225f70c"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3_1.0.0_amd64.deb",
+            "size": 4441390,
+            "sha256": "aba5caf494973f7d3f08255933056234efbb7ca19238068d5e6b3b066483150d"
           }
         }
       }
@@ -87,6 +87,9 @@
     },
     "0.0.12": {
       "en": "## What's New 🎉\r\n\r\n**All Platforms**\r\n- Space now goes straight to the app, the same as in KeyMagic 2, unless a keyboard rule uses it. This fixes spaces disappearing in some apps, such as Subtitle Edit 5, and the Space play/pause shortcut in Subtitle Edit 4. (#18)\r\n- ZawCode now uses a zero-width non-joiner (U+200C) as the placeholder before reordered vowels such as ေ, the same as Pyidaungsu and MyanSan. The old placeholder was dropped by Subtitle Edit or stripped by Notion, which broke reordering and lost characters such as the asat. (#18)\r\n\r\n**macOS**\r\n- Direct mode is now the default for all apps, the same as on Windows. Text is replaced in place instead of shown as an underlined composition.\r\n  - Terminals stay in composition mode by default: Terminal, iTerm2, Ghostty, Warp, kitty, Alacritty, WezTerm and Hyper. You can add more apps under Settings → Composition Mode.\r\n  - Apps that don't report a caret position, such as Photoshop, switch to composition mode on their own.\r\n  - Existing settings are migrated the first time KeyMagic runs.\r\n- Direct-mode replacements now work in web editors and browsers:\r\n  - Notion: typing vowel combinations such as \"တွေ့\" no longer produces \"တေွေ\", lines no longer merge, and backspace no longer deletes an extra character.\r\n  - Safari: backspacing words such as \"အဆင်ပြေ\" works.\r\n  - Chrome and Electron apps: ZWNJ-based keyboards can reorder vowels.\r\n- The input menu's \"Preferences...\" item is now \"Open KeyMagic...\".\r\n\r\n**Windows**\r\n- **Direct mode**\r\n  - Edits now go through TSF in apps that support it. In Windows 11 Notepad, typing \"ပြော\" with ZawCode no longer leaves the line blank or produces wrong text.\r\n  - Space, Enter, Tab, Esc and shortcuts such as Ctrl+A no longer cause the next key to delete text. With ZawCode, a space typed before a word is no longer deleted.\r\n  - Microsoft Teams now uses direct mode by default. Existing settings are kept.\r\n- **Composition mode**\r\n  - Space, Enter and Tab now commit the text being composed. In apps that don't draw composition text, such as Subtitle Edit, typed text now appears right away instead of after the window is minimized and restored. (#18)\r\n- **ARM64**\r\n  - The ARM64 input method DLL is now a single native ARM64X DLL. It runs natively in both ARM64 and x64 (emulated) apps.\r\n- **Windows Search and other sandboxed apps**\r\n  - Keyboards now load reliably in Windows Search and other low-integrity processes.\r\n\r\n**Linux**\r\n- KeyMagic now works while Num Lock is on. Before, it typed plain Latin letters whenever Num Lock was on. (#25)\r\n"
+    },
+    "1.0.0": {
+      "en": "## KeyMagic 3 is out of beta 🎉\r\n\r\nVersion 1.0 brings a redesigned KeyMagic app on every system, and KeyMagic now checks for updates by itself.\r\n\r\n**All Platforms**\r\n- **A redesigned KeyMagic app**\r\n  - Keyboards are a list with a detail pane that shows each keyboard's hotkey as key caps, its layout and its file. A Try it field lets you type with a keyboard without switching input sources.\r\n  - A full-width layout view, a pop-out layout window, and printing a layout or saving it as a PDF.\r\n  - Settings is one page of grouped sections.\r\n  - Create Keyboard opens around a script: drop a .kms file on the page, or start from a template. The format guide is one click away.\r\n  - The About page links to the setup guide, the website, the source code, the issue tracker and the format guide.\r\n  - A new guide to turning KeyMagic on as an input method, with pictures for each system.\r\n  - New Add Keyboards, Add an App, hotkey and update windows. Confirmations such as removing a keyboard use the system's own alerts.\r\n  - The app follows the system's light or dark appearance.\r\n- **Automatic update checks**\r\n  - KeyMagic checks for a new version once a day, even when the app is closed, and shows a window only when there is one. Turn it off under Settings → Check for updates automatically.\r\n\r\n**macOS**\r\n- The input method setup window is redesigned.\r\n- The input method leaves keys alone in the KeyMagic app, so the Try it field types with the keyboard you're trying.\r\n\r\n**Windows**\r\n- The window uses Mica behind the title bar and sidebar on Windows 11.\r\n- The tray icon's keyboard preview is redesigned on acrylic. It is sharp on high-DPI screens and stays above the taskbar.\r\n\r\n**Linux**\r\n- The setup steps match GNOME's Add Input Source dialog.\r\n- The .deb package installs its files owned by root.\r\n"
     }
   }
 }
