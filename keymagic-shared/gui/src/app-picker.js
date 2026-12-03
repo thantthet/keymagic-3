@@ -1,219 +1,182 @@
 import { escapeHtml } from './js/html.js';
+import { colorForName } from './js/kb-icon.js';
+import { setPlatformClass, closeCurrentWindow } from './js/window.js';
 
 const { invoke } = window.__TAURI__.core;
-const { getCurrentWebviewWindow } = window.__TAURI__.webviewWindow;
 const { emit } = window.__TAURI__.event;
 
-// Add error handling for Tauri API
-if (!window.__TAURI__) {
-  console.error('Tauri API not available!');
-  alert('Error: Tauri API not available. Please restart the application.');
-}
+setPlatformClass();
 
-let selectedAppId = null;
-let currentMode = null;
-let platformInfo = null;
+const MODES = {
+  composition: {
+    title: 'Add an App',
+    description: 'KeyMagic will underline the composing text in this app until it is finished. Terminals and some other apps need this.',
+    command: 'add_composition_mode_host',
+  },
+  direct: {
+    title: 'Add an App',
+    description: 'KeyMagic will send text straight to this app as you type, without underlining it.',
+    command: 'add_direct_mode_host',
+  },
+};
+
+const params = new URLSearchParams(window.location.search);
+const mode = MODES[params.get('mode')] ? params.get('mode') : 'composition';
+
+const list = document.getElementById('app-list');
+const search = document.getElementById('app-search');
+const manual = document.getElementById('manual-app-id');
+const addBtn = document.getElementById('add-btn');
+const errorLine = document.getElementById('picker-error');
+
 let allApps = [];
+let shown = [];
+let selectedId = null;
 
-async function init() {
-  console.log('App picker initializing...');
-  
-  // Get mode from URL params
-  const params = new URLSearchParams(window.location.search);
-  currentMode = params.get('mode') || 'composition';
-  console.log('Mode:', currentMode);
-  
-  // Update description based on mode
-  const description = document.getElementById('mode-description');
-  if (currentMode === 'composition') {
-    description.textContent = 'Select applications that will use composition mode (underlined text while typing)';
-  } else {
-    description.textContent = 'Select applications that will use direct mode (immediate text input)';
-  }
-  
-  // Get platform info
-  try {
-    platformInfo = await invoke('get_platform_info');
-    console.log('Platform info:', platformInfo);
-    updatePlaceholder();
-  } catch (error) {
-    console.error('Failed to get platform info:', error);
-  }
-  
-  // Load running apps
-  await loadApps();
-  
-  // Set up event listeners
-  document.getElementById('app-search').addEventListener('input', (e) => {
-    filterApps(e.target.value);
-  });
-  
-  document.getElementById('manual-app-id').addEventListener('input', (e) => {
-    if (e.target.value.trim()) {
-      // Clear selection when typing manually
-      clearSelection();
-    }
-  });
-  
-  document.getElementById('cancel-btn').addEventListener('click', () => {
-    getCurrentWebviewWindow().close();
-  });
-  
-  document.getElementById('add-btn').addEventListener('click', addApplication);
-  
-  // Handle Enter key
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      addApplication();
-    } else if (e.key === 'Escape') {
-      getCurrentWebviewWindow().close();
-    }
-  });
-  
-  // Focus search input
-  document.getElementById('app-search').focus();
+function chosenId() {
+  return manual.value.trim() || selectedId;
 }
 
-function updatePlaceholder() {
-  const manualInput = document.getElementById('manual-app-id');
-  if (platformInfo) {
-    if (platformInfo.os === 'windows') {
-      manualInput.placeholder = 'Enter exe name (e.g., notepad.exe)';
-    } else if (platformInfo.os === 'macos') {
-      manualInput.placeholder = 'Enter bundle ID (e.g., com.apple.Safari)';
-    } else {
-      manualInput.placeholder = 'Enter application identifier';
-    }
-  }
+function updateAddButton() {
+  addBtn.disabled = !chosenId();
 }
 
-async function loadApps() {
-  try {
-    console.log('Loading running apps...');
-    allApps = await invoke('get_running_apps');
-    console.log('Loaded apps:', allApps);
-    displayApps(allApps);
-  } catch (error) {
-    console.error('Failed to load running apps:', error);
-    displayError();
+function appIconHtml(app) {
+  if (app.icon_base64) {
+    return `<img class="picker-icon" src="data:image/png;base64,${escapeHtml(app.icon_base64)}" alt="">`;
   }
+  const first = Array.from(app.display_name.trim())[0] || '?';
+  return `<span class="picker-icon lettered" style="background:${colorForName(app.display_name)}" aria-hidden="true">${escapeHtml(first.toUpperCase())}</span>`;
 }
 
-function displayApps(apps) {
-  const appList = document.getElementById('app-list');
-  const emptyMessage = document.getElementById('app-list-empty');
-  
-  if (apps.length === 0) {
-    appList.style.display = 'none';
-    emptyMessage.style.display = 'block';
+function render() {
+  if (allApps.length === 0) {
+    list.innerHTML = '<div class="picker-empty">No running apps found. Enter one below instead.</div>';
     return;
   }
-  
-  appList.style.display = 'block';
-  emptyMessage.style.display = 'none';
-  
-  appList.innerHTML = '';
-  
-  apps.forEach(app => {
-    const item = document.createElement('div');
-    item.className = 'app-item';
-    item.dataset.appId = app.identifier;
-    item.dataset.appName = app.display_name.toLowerCase();
-    
-    // Create icon element
-    let iconElement;
-    if (app.icon_base64) {
-      iconElement = `<img src="data:image/png;base64,${escapeHtml(app.icon_base64)}" class="app-icon" alt="${escapeHtml(app.display_name)}">`;
-    } else {
-      // Create placeholder icon with first letter
-      const firstLetter = app.display_name.charAt(0).toUpperCase();
-      iconElement = `<div class="app-icon placeholder">${escapeHtml(firstLetter)}</div>`;
-    }
-    
-    item.innerHTML = `
-      ${iconElement}
-      <div class="app-info">
-        <div class="app-name">${escapeHtml(app.display_name)}</div>
-        <div class="app-id">${escapeHtml(app.identifier)}</div>
-      </div>
-    `;
-    
-    item.addEventListener('click', () => selectApp(app.identifier, item));
-    
-    appList.appendChild(item);
-  });
+  if (shown.length === 0) {
+    list.innerHTML = '<div class="picker-empty">No running app matches that.</div>';
+    return;
+  }
+  list.innerHTML = shown.map((app, i) => `
+    <div class="picker-row${app.identifier === selectedId ? ' selected' : ''}" role="option" id="app-${i}"
+         data-index="${i}" aria-selected="${app.identifier === selectedId}">
+      ${appIconHtml(app)}
+      <span class="picker-text">
+        <span class="picker-name">${escapeHtml(app.display_name)}</span>
+        <span class="picker-id">${escapeHtml(app.identifier)}</span>
+      </span>
+      <svg class="picker-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+    </div>`).join('');
+  const current = list.querySelector('.picker-row.selected');
+  if (current) {
+    list.setAttribute('aria-activedescendant', current.id);
+    current.scrollIntoView({ block: 'nearest' });
+  } else {
+    list.removeAttribute('aria-activedescendant');
+  }
 }
 
-function displayError() {
-  const appList = document.getElementById('app-list');
-  appList.innerHTML = `
-    <div class="app-list-empty">
-      <p>Failed to load applications.</p>
-      <p>You can still enter an identifier manually below.</p>
-    </div>
-  `;
+function select(index) {
+  const app = shown[index];
+  if (!app) return;
+  selectedId = app.identifier;
+  manual.value = '';
+  errorLine.hidden = true;
+  render();
+  updateAddButton();
 }
 
-function selectApp(appId, element) {
-  clearSelection();
-  
-  // Select new item
-  element.classList.add('selected');
-  selectedAppId = appId;
-  
-  // Clear manual input when selecting from list
-  document.getElementById('manual-app-id').value = '';
-}
-
-function clearSelection() {
-  document.querySelectorAll('.app-item').forEach(item => {
-    item.classList.remove('selected');
-  });
-  selectedAppId = null;
-}
-
-function filterApps(searchTerm) {
-  const term = searchTerm.toLowerCase();
-  const filteredApps = allApps.filter(app => {
-    const name = app.display_name.toLowerCase();
-    const id = app.identifier.toLowerCase();
-    return name.includes(term) || id.includes(term);
-  });
-  
-  displayApps(filteredApps);
+function filter() {
+  const term = search.value.trim().toLowerCase();
+  shown = allApps.filter((app) => !term
+    || app.display_name.toLowerCase().includes(term)
+    || app.identifier.toLowerCase().includes(term));
+  if (!shown.some((app) => app.identifier === selectedId)) selectedId = null;
+  render();
+  updateAddButton();
 }
 
 async function addApplication() {
-  // Get selected app ID (from list or manual input)
-  const manualId = document.getElementById('manual-app-id').value.trim();
-  const appId = manualId || selectedAppId;
-  
-  if (!appId) {
-    alert('Please select an application or enter an identifier');
-    return;
-  }
-  
+  const appId = chosenId();
+  if (!appId) return;
+  addBtn.disabled = true;
+  errorLine.hidden = true;
   try {
-    if (currentMode === 'composition') {
-      await invoke('add_composition_mode_host', { hostName: appId });
-    } else if (currentMode === 'direct') {
-      await invoke('add_direct_mode_host', { hostName: appId });
-    }
-    
-    // Emit event to notify main window
-    await emit('app-added', { mode: currentMode, appId });
-    
-    // Close window
-    getCurrentWebviewWindow().close();
+    await invoke(MODES[mode].command, { hostName: appId });
+    await emit('app-added', { mode, appId });
+    await closeCurrentWindow();
   } catch (error) {
     console.error('Failed to add application:', error);
-    alert('Failed to add application: ' + error);
+    errorLine.textContent = `Couldn't add ${appId}: ${error}`;
+    errorLine.hidden = false;
+    updateAddButton();
   }
 }
 
-// Initialize when DOM is ready
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
-} else {
-  init();
+async function init() {
+  document.getElementById('picker-title').textContent = MODES[mode].title;
+  document.title = MODES[mode].title;
+  document.getElementById('mode-description').textContent = MODES[mode].description;
+
+  try {
+    const platform = await invoke('get_platform_info');
+    const label = document.getElementById('manual-label');
+    if (platform.os === 'windows') {
+      label.textContent = 'Not running? Enter its program file name';
+      manual.placeholder = 'notepad.exe';
+    } else if (platform.os === 'macos') {
+      manual.placeholder = 'com.apple.TextEdit';
+    } else {
+      label.textContent = 'Not running? Enter its app ID';
+    }
+  } catch (error) {
+    console.error('Failed to get platform info:', error);
+  }
+
+  search.addEventListener('input', filter);
+  manual.addEventListener('input', () => {
+    if (manual.value.trim() && selectedId) {
+      selectedId = null;
+      render();
+    }
+    errorLine.hidden = true;
+    updateAddButton();
+  });
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest('.picker-row');
+    if (row) select(Number(row.dataset.index));
+  });
+  list.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.picker-row')) addApplication();
+  });
+  // Arrow keys move through the list from the search field or the list
+  const move = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const current = shown.findIndex((app) => app.identifier === selectedId);
+    const next = e.key === 'ArrowDown' ? Math.min(current + 1, shown.length - 1) : Math.max(current - 1, 0);
+    select(next);
+  };
+  search.addEventListener('keydown', move);
+  list.addEventListener('keydown', move);
+  document.getElementById('cancel-btn').addEventListener('click', closeCurrentWindow);
+  addBtn.addEventListener('click', addApplication);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeCurrentWindow();
+    else if (e.key === 'Enter' && !e.target.closest('button')) addApplication();
+  });
+  search.focus();
+
+  try {
+    allApps = await invoke('get_running_apps');
+    allApps.sort((a, b) => a.display_name.localeCompare(b.display_name));
+  } catch (error) {
+    console.error('Failed to load running apps:', error);
+    list.innerHTML = '<div class="picker-empty">Couldn\'t list the running apps. Enter one below instead.</div>';
+    return;
+  }
+  filter();
 }
+
+init();

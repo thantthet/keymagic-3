@@ -7,6 +7,15 @@ set -e
 
 case "$1" in
     configure)
+        # Packages up to 0.0.12 recorded the build user's ownership, and dpkg
+        # keeps an existing directory's owner on upgrade: make ours root's
+        for dir in /usr/lib/ibus-keymagic3 /usr/share/keymagic3 \
+                   /usr/share/keymagic3/keyboards /usr/share/doc/keymagic3; do
+            if [ -d "$dir" ]; then
+                chown root:root "$dir" && chmod 755 "$dir" || true
+            fi
+        done
+
         # Install IBus refresh helper if it exists
         if [ -f /usr/share/keymagic3/keymagic3-ibus-refresh ]; then
             install -m 755 /usr/share/keymagic3/keymagic3-ibus-refresh /usr/bin/keymagic3-ibus-refresh || true

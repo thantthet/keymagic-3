@@ -2,6 +2,33 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
 import { escapeHtml, jsArg } from './js/html.js';
+import { colorForName, keyboardIconHtml } from './js/kb-icon.js';
+import { keyboardHtml, keyOutput, allKeys, codepoints, printLayout, displayOutput } from './js/keyboard-view.js';
+
+// Tag the page with the platform before first paint so the platform styles
+// (title bar, sidebar material, fonts) apply straight away. loadPlatformInfo()
+// corrects it if the guess was wrong.
+function setPlatformClass(os) {
+  const root = document.documentElement;
+  root.classList.remove('platform-macos', 'platform-windows', 'platform-linux');
+  root.classList.add(`platform-${os}`);
+}
+setPlatformClass(/Mac/i.test(navigator.userAgent) ? 'macos'
+  : /Windows/i.test(navigator.userAgent) ? 'windows' : 'linux');
+
+// On Windows 11 the backend puts Mica behind the window; the title bar and
+// sidebar only go see-through once it confirms, so other systems stay solid.
+invoke('window_backdrop').then((backdrop) => {
+  if (backdrop) document.documentElement.classList.add(`backdrop-${backdrop}`);
+}).catch(() => {});
+
+function setupTitleBar() {
+  const { getCurrentWindow } = window.__TAURI__.window;
+  const appWindow = getCurrentWindow();
+  document.getElementById('titlebar-minimize')?.addEventListener('click', () => appWindow.minimize());
+  document.getElementById('titlebar-maximize')?.addEventListener('click', () => appWindow.toggleMaximize());
+  document.getElementById('titlebar-close')?.addEventListener('click', () => appWindow.close());
+}
 
 // State management
 let keyboards = [];
@@ -35,17 +62,31 @@ let addKeyboardBtn;
 let modal;
 
 // Navigation
+// Sidebar items are list items; make them reachable with Tab and open them
+// with Enter or Space, like links.
 document.querySelectorAll('.nav-item').forEach(item => {
+  item.tabIndex = 0;
+  item.setAttribute('role', 'link');
   item.addEventListener('click', () => {
     const page = item.dataset.page;
     switchPage(page);
+  });
+  item.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      switchPage(item.dataset.page);
+    }
   });
 });
 
 window.switchPage = function(pageName) {
   // Update navigation
+  // The layout view belongs to the Keyboards section.
+  const navPage = pageName === 'layout' ? 'keyboards' : pageName;
   document.querySelectorAll('.nav-item').forEach(item => {
-    item.classList.toggle('active', item.dataset.page === pageName);
+    item.classList.toggle('active', item.dataset.page === navPage);
+    if (item.dataset.page === navPage) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
   });
   
   // Update pages
@@ -64,23 +105,18 @@ window.switchPage = function(pageName) {
     loadAboutVersion();
   }
   
-  // Load composition/direct mode settings for settings page
   if (pageName === 'settings') {
-    // Load data based on the active tab
-    const activeTab = document.querySelector('.settings-tab.active');
-    if (activeTab) {
-      const activePanel = activeTab.dataset.tab;
-      
-      if (activePanel === 'input-method' && platformInfo) {
-        if (platformInfo.os === 'macos') {
-          loadIMKStatus();
-        } else if (platformInfo.os === 'linux') {
-          loadIBusConfig();
-        }
-      } else if (activePanel === 'advanced' && platformInfo) {
-        loadCompositionModeHosts();
-      }
-    }
+    loadSettingsPage();
+  }
+
+  if (pageName === 'keyboards') {
+    updateSetupBanner();
+  }
+
+  // The install button's label depends on the keyboards installed since the
+  // last compile.
+  if (pageName === 'converter' && createState.preview) {
+    renderCreateResults();
   }
 }
 
@@ -114,179 +150,230 @@ async function loadKeyboards() {
   }
 }
 
-function renderKeyboardList() {
-  keyboardList.innerHTML = '';
-  
-  // Sort keyboards by name (case-insensitive)
-  const sortedKeyboards = [...keyboards].sort((a, b) => 
+const ICON_CIRCLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
+const ICON_CHECK_CIRCLE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5zm4.28 7.53a.75.75 0 0 0-1.06-1.06l-4.47 4.47-1.97-1.97a.75.75 0 1 0-1.06 1.06l2.5 2.5a.75.75 0 0 0 1.06 0l5-5z"/></svg>';
+const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+const ICON_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+
+// Split a display hotkey into key caps. Windows and Linux use "Ctrl+Shift+Z";
+// macOS uses symbols separated by thin spaces ("⌃ ⇧ Z").
+function hotkeyParts(display) {
+  if (!display) return [];
+  const parts = [];
+  for (const chunk of display.split(/[+\s]+/)) {
+    let rest = chunk;
+    while (rest.length > 1 && /^[⌃⌥⇧⌘]/.test(rest)) {
+      parts.push(rest[0]);
+      rest = rest.slice(1);
+    }
+    if (rest) parts.push(rest);
+  }
+  return parts;
+}
+
+function keycapsHtml(display) {
+  const parts = hotkeyParts(display);
+  if (!parts.length) return '';
+  return `<span class="keycaps">${parts.map(k => `<span class="keycap">${escapeHtml(k)}</span>`).join('')}</span>`;
+}
+
+// The hotkey that actually applies: the user's own, else the keyboard's default.
+function effectiveHotkey(keyboard) {
+  if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
+    if (keyboard.hotkey === '') return { display: '', isDefault: false };
+    return { display: keyboard.display_hotkey || formatHotkeyForDisplay(keyboard.hotkey), isDefault: false };
+  }
+  if (keyboard.default_hotkey) {
+    return {
+      display: keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey),
+      isDefault: true,
+    };
+  }
+  return { display: '', isDefault: false };
+}
+
+function sortedKeyboards() {
+  return [...keyboards].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
   );
-  
-  sortedKeyboards.forEach(keyboard => {
-    const card = createKeyboardCard(keyboard);
-    keyboardList.appendChild(card);
-  });
-  
-  if (keyboards.length === 0) {
+}
+
+function renderKeyboardList() {
+  const list = sortedKeyboards();
+
+  // Keep a selection: the previous one if it still exists, else the keyboard in use.
+  if (!list.some(k => k.id === selectedKeyboardId)) {
+    const fallback = list.find(k => k.id === activeKeyboardId) || list[0];
+    selectedKeyboardId = fallback ? fallback.id : null;
+  }
+
+  const count = document.getElementById('keyboard-count');
+  if (count) {
+    count.textContent = list.length === 1 ? '1 installed' : `${list.length} installed`;
+  }
+
+  keyboardList.textContent = '';
+  if (list.length === 0) {
     keyboardList.innerHTML = `
-      <div style="text-align: center; padding: 40px; color: var(--text-secondary);">
-        <p>No keyboards installed</p>
-        <p style="margin-top: 10px;">Click "Add Keyboard" to install a keyboard layout</p>
+      <div class="kb-empty">
+        <p>No keyboards yet</p>
+        <p>Click Add to install a keyboard (.km2) file.</p>
       </div>
     `;
+  } else {
+    for (const keyboard of list) {
+      keyboardList.appendChild(createKeyboardRow(keyboard));
+    }
   }
+
+  renderKeyboardDetail();
 }
 
-function createKeyboardCard(keyboard) {
+function createKeyboardRow(keyboard) {
   const isActive = keyboard.id === activeKeyboardId;
+  const isEnabled = keyboard.enabled !== false;
   const isSelected = keyboard.id === selectedKeyboardId;
   const isRecentlyAdded = recentlyAddedKeyboardIds.has(keyboard.id);
-  
-  const card = document.createElement('div');
-  const isEnabled = keyboard.enabled !== false;
-  card.className = `keyboard-card ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${!isEnabled ? 'disabled' : ''}`;
-  card.dataset.keyboardId = keyboard.id;
-  
-  card.innerHTML = `
-    <div class="keyboard-header">
-      <div class="keyboard-icon">
-        ${keyboard.icon_data ? createIconElement(keyboard.icon_data) : 
-          keyboard.color ? createColoredIcon(keyboard.color, keyboard.name) : 
-          createDefaultIcon()}
-      </div>
-      <div class="keyboard-info">
-        <div class="keyboard-name">
-          ${escapeHtml(keyboard.name)}
-          ${isRecentlyAdded ? '<span class="keyboard-badge-new">Just Added</span>' : ''}
-        </div>
-        <div class="keyboard-description">${escapeHtml(keyboard.description || 'No description')}</div>
-      </div>
+  const hotkey = effectiveHotkey(keyboard);
+
+  const row = document.createElement('div');
+  row.className = `kb-row${isSelected ? ' selected' : ''}${isEnabled ? '' : ' disabled'}`;
+  row.setAttribute('role', 'listitem');
+  row.setAttribute('aria-current', isSelected ? 'true' : 'false');
+  row.tabIndex = isSelected ? 0 : -1;
+  row.dataset.keyboardId = keyboard.id;
+
+  const trailing = !isEnabled
+    ? '<span class="kb-off">Off</span>'
+    : isActive
+      ? `<button class="kb-radio checked" aria-label="In use" title="In use">${ICON_CHECK_CIRCLE}</button>`
+      : `<button class="kb-radio" aria-label="Use ${escapeHtml(keyboard.name)}" title="Use this keyboard">${ICON_CIRCLE}</button>`;
+
+  row.innerHTML = `
+    ${keyboardIconHtml(keyboard)}
+    <div class="kb-row-text">
+      <div class="kb-row-name">${escapeHtml(keyboard.name)}${isRecentlyAdded ? '<span class="keyboard-badge-new">New</span>' : ''}</div>
+      <div class="kb-row-desc">${escapeHtml(keyboard.description || keyboard.filename || '')}</div>
     </div>
-    <div class="keyboard-meta">
-      <span class="keyboard-status ${isActive ? 'active' : ''} ${!isEnabled ? 'disabled-status' : ''}">
-        ${!isEnabled ? 'Disabled' : isActive ? 'Active' : 'Inactive'}
-      </span>
-      ${(() => {
-        // Determine what hotkey to display
-        let displayHotkey = '';
-        let displayClass = 'keyboard-hotkey clickable';
-        let displayTitle = 'Click to configure hotkey';
-        
-        if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
-          // Custom hotkey is explicitly set (could be empty string)
-          if (keyboard.hotkey === '') {
-            displayHotkey = 'No hotkey';
-            displayClass += ' add-hotkey';
-          } else {
-            // Use pre-normalized display hotkey if available, otherwise fall back to formatting
-            displayHotkey = keyboard.display_hotkey || formatHotkeyForDisplay(keyboard.hotkey);
-          }
-        } else if (keyboard.default_hotkey) {
-          // No custom hotkey, use default
-          // Use pre-normalized default display hotkey if available, otherwise fall back to formatting
-          displayHotkey = keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey);
-          displayTitle = 'Default hotkey - Click to configure';
-        } else {
-          // No custom hotkey and no default
-          displayHotkey = 'No hotkey';
-          displayClass += ' add-hotkey';
-        }
-        
-        return `<span class="${displayClass}" onclick="configureHotkey(${jsArg(keyboard.id)})" title="${displayTitle}">${escapeHtml(displayHotkey)}</span>`;
-      })()}
-    </div>
-    <div class="keyboard-actions">
-      ${!isEnabled ?
-        `<button class="btn btn-primary" onclick="toggleKeyboardEnabled(${jsArg(keyboard.id)}, true)">Enable</button>` :
-        !isActive ?
-          `<button class="btn btn-primary" onclick="activateKeyboard(${jsArg(keyboard.id)})">Activate</button>` :
-          `<button class="btn btn-disabled" disabled>Active</button>`
-      }
-      <button class="btn-icon" onclick="viewKeyboardLayout(${jsArg(keyboard.id)})" title="View Layout" aria-label="View Layout">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
-          <path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/>
-          <path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/>
-          <path d="M7 16h10"/>
-        </svg>
-      </button>
-      ${isEnabled && !isActive ?
-        `<button class="btn-icon" onclick="toggleKeyboardEnabled(${jsArg(keyboard.id)}, false)" title="Disable" aria-label="Disable">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 2v10"/>
-            <path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
-          </svg>
-        </button>` :
-        ''
-      }
-      <button class="btn-icon btn-icon--danger" onclick="removeKeyboard(${jsArg(keyboard.id)})" title="Remove" aria-label="Remove">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 6h18"/>
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
-          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-          <line x1="10" y1="11" x2="10" y2="17"/>
-          <line x1="14" y1="11" x2="14" y2="17"/>
-        </svg>
-      </button>
-    </div>
+    ${keycapsHtml(hotkey.display)}
+    ${trailing}
   `;
-  
-  card.addEventListener('click', (e) => {
-    if (!e.target.closest('button')) {
-      selectKeyboard(keyboard.id);
+
+  row.addEventListener('click', (e) => {
+    if (e.target.closest('.kb-radio')) {
+      if (!isActive) activateKeyboard(keyboard.id);
+      return;
+    }
+    selectKeyboard(keyboard.id);
+  });
+
+  row.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('.kb-radio') && isEnabled && !isActive) {
+      activateKeyboard(keyboard.id);
     }
   });
-  
-  return card;
+
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const sibling = e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+      if (sibling && sibling.dataset.keyboardId) {
+        selectKeyboard(sibling.dataset.keyboardId, true);
+      }
+    } else if (e.key === 'Enter' && isEnabled && !isActive) {
+      e.preventDefault();
+      activateKeyboard(keyboard.id);
+    }
+  });
+
+  return row;
 }
 
-function createIconElement(iconData) {
-  // Handle both base64 string and raw bytes
-  let base64;
-  if (typeof iconData === 'string') {
-    // Already base64 encoded
-    base64 = iconData;
-  } else {
-    // Convert raw bytes to base64
-    base64 = btoa(String.fromCharCode(...new Uint8Array(iconData)));
+function renderKeyboardDetail() {
+  const pane = document.getElementById('keyboard-detail');
+  if (!pane) return;
+
+  const keyboard = keyboards.find(k => k.id === selectedKeyboardId);
+  if (!keyboard) {
+    pane.innerHTML = '<p class="kb-detail-empty">Add a keyboard to get started.</p>';
+    return;
   }
-  return `<img src="data:image/bmp;base64,${escapeHtml(base64)}" alt="Keyboard icon" style="width: 100%; height: 100%; object-fit: contain;">`;
-}
 
-function createDefaultIcon() {
-  return `
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/>
-    </svg>
-  `;
-}
+  const isActive = keyboard.id === activeKeyboardId;
+  const isEnabled = keyboard.enabled !== false;
+  const hotkey = effectiveHotkey(keyboard);
+  const id = jsArg(keyboard.id);
 
-function createColoredIcon(color, name) {
-  // Get the first letter of the name (or first character)
-  const firstChar = name.charAt(0).toUpperCase();
-  
-  return `
-    <div style="
-      width: 100%;
-      height: 100%;
-      background-color: ${escapeHtml(color)};
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: white;
-      font-size: 20px;
-      font-weight: bold;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    ">
-      ${escapeHtml(firstChar)}
+  const status = !isEnabled
+    ? '<span class="kb-badge muted">Disabled</span>'
+    : isActive
+      ? `<span class="kb-badge">${ICON_CHECK} In use</span>`
+      : `<button class="btn btn-primary" onclick="activateKeyboard(${id})">Use this keyboard</button>`;
+
+  const hotkeyValue = hotkey.display
+    ? `${keycapsHtml(hotkey.display)}${hotkey.isDefault ? '<span class="kb-hint">Default</span>' : ''}`
+    : '<span class="kb-muted">None</span>';
+
+  const enableButton = !isEnabled
+    ? `<button class="btn btn-secondary" onclick="toggleKeyboardEnabled(${id}, true)">Enable</button>`
+    : isActive
+      ? ''
+      : `<button class="btn btn-secondary" onclick="toggleKeyboardEnabled(${id}, false)">Disable</button>`;
+
+  pane.innerHTML = `
+    <div class="kb-detail-header">
+      ${keyboardIconHtml(keyboard, true)}
+      <div class="kb-detail-title">
+        <h2>${escapeHtml(keyboard.name)}</h2>
+        ${keyboard.description ? `<p>${escapeHtml(keyboard.description)}</p>` : ''}
+      </div>
+      ${status}
+    </div>
+
+    <div class="kb-info">
+      <div class="kb-info-row">
+        <span class="kb-info-label">Hotkey</span>
+        <span class="kb-info-value">${hotkeyValue}</span>
+        <button class="kb-link" onclick="configureHotkey(${id})">Change</button>
+      </div>
+      <div class="kb-info-row">
+        <span class="kb-info-label">Layout</span>
+        <span class="kb-info-value">
+          <button class="kb-link" onclick="showLayoutView(${id})">Show layout ${ICON_CHEVRON}</button>
+        </span>
+      </div>
+      <div class="kb-info-row">
+        <span class="kb-info-label">File</span>
+        <span class="kb-info-value mono">${escapeHtml(keyboard.filename || '')}</span>
+      </div>
+    </div>
+
+    ${isEnabled ? `
+    <div class="kb-tryout">
+      <label class="kb-tryout-title" for="tryout-field">Try it</label>
+      <textarea id="tryout-field" class="kb-tryout-field" rows="3" spellcheck="false"
+        autocomplete="off" autocorrect="off" autocapitalize="off"
+        placeholder="Type here to try ${escapeHtml(keyboard.name)}"></textarea>
+      <p class="kb-tryout-hint" id="tryout-hint">Types with ${escapeHtml(keyboard.name)} here without switching your system input.</p>
+    </div>` : ''}
+
+    <div class="kb-detail-footer">
+      ${enableButton}
+      <span class="spacer"></span>
+      <button class="btn btn-text danger" onclick="removeKeyboard(${id})">Remove keyboard…</button>
     </div>
   `;
+
+  const field = document.getElementById('tryout-field');
+  if (field) setupTryoutField(field, keyboardTryoutSource(keyboard));
 }
 
-function selectKeyboard(keyboardId) {
+function selectKeyboard(keyboardId, focus = false) {
   selectedKeyboardId = keyboardId;
   renderKeyboardList();
+  if (focus) {
+    keyboardList.querySelector(`[data-keyboard-id="${CSS.escape(keyboardId)}"]`)?.focus();
+  }
 }
 
 window.activateKeyboard = async function(keyboardId) {
@@ -319,8 +406,9 @@ window.removeKeyboard = async function(keyboardId) {
   if (!keyboard) return;
   
   const confirmed = await showConfirmDialog(
-    'Remove Keyboard',
-    `Are you sure you want to remove "${keyboard.name}"?`
+    `Remove “${keyboard.name}”?`,
+    'You can add it again later from its .km2 file.',
+    { okLabel: 'Remove' }
   );
   
   if (confirmed) {
@@ -371,29 +459,24 @@ window.viewKeyboardLayout = async function(keyboardId) {
       return;
     }
 
-    // Detect platform for decorations
-    const platformInfo = await invoke('get_platform_info');
-    const isMac = platformInfo && platformInfo.os === 'macos';
-
-    // Custom titlebar on all platforms.
-    // Windows/Linux: decorations: false hides native chrome — we draw the whole bar.
-    // macOS: keep native chrome for traffic lights, but use Overlay style + hiddenTitle
-    //        so our custom titlebar shares the same row as the traffic lights.
+    // Same window chrome as the main window: an overlay title bar on macOS,
+    // our own title bar on Windows and the desktop's own on Linux.
+    const os = platformInfo ? platformInfo.os : 'windows';
     const layoutWindow = new WebviewWindow(windowLabel, {
       url: `keyboard-layout.html?keyboardId=${encodeURIComponent(keyboardId)}`,
-      title: `${keyboard.name} - Keyboard Layout`,
-      width: 1000,
-      height: 600,
-      minWidth: 400,
-      minHeight: 200,
+      title: `${keyboard.name} – Layout`,
+      width: 900,
+      height: 380,
+      minWidth: 560,
+      minHeight: 260,
       center: true,
       resizable: true,
       minimizable: true,
-      maximizable: true,
-      decorations: isMac,
-      titleBarStyle: isMac ? 'Overlay' : undefined,
-      hiddenTitle: isMac ? true : undefined,
-      alwaysOnTop: false,
+      maximizable: false,
+      decorations: os !== 'windows',
+      titleBarStyle: os === 'macos' ? 'Overlay' : undefined,
+      hiddenTitle: os === 'macos' ? true : undefined,
+      alwaysOnTop: localStorage.getItem('layout_popout_pinned') === 'true',
       skipTaskbar: false
     });
 
@@ -492,19 +575,24 @@ function setupEventListeners() {
 // Settings
 async function loadSettings() {
   try {
-    // Load current version
     await loadCurrentVersion();
-    
-    // Load composition/direct mode hosts based on platform
-    await loadCompositionModeHosts();
-    
-    // Load preview window setting on Windows
     if (platformInfo.os === 'windows') {
       await loadPreviewWindowSetting();
     }
   } catch (error) {
     console.error('Failed to load settings:', error);
   }
+}
+
+// Refresh the parts of the Settings page that can change while the app runs.
+function loadSettingsPage() {
+  if (!platformInfo) return;
+  loadKeyboardsFolder();
+  if (platformInfo.features && platformInfo.features.composition_mode) {
+    loadCompositionModeHosts();
+  }
+  if (platformInfo.os === 'macos') loadIMKStatus();
+  if (platformInfo.os === 'linux') loadIBusConfig();
 }
 
 // Preview Window Settings
@@ -556,31 +644,49 @@ async function loadCompositionModeHosts() {
   }
 }
 
-function renderHostList(hosts) {
+const ICON_APP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/></svg>';
+const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+// Names and icons for listed apps, looked up once per identifier.
+const appInfoCache = new Map();
+
+async function lookupAppInfos(identifiers) {
+  const missing = identifiers.filter(id => !appInfoCache.has(id));
+  if (missing.length) {
+    try {
+      const infos = await invoke('lookup_apps', { identifiers: missing });
+      infos.forEach(info => appInfoCache.set(info.identifier, info));
+    } catch (error) {
+      console.error('Failed to look up apps:', error);
+    }
+  }
+  return identifiers.map(id => appInfoCache.get(id) || { identifier: id, display_name: id });
+}
+
+async function renderHostList(hosts) {
   const hostList = document.getElementById('composition-mode-process-list');
   if (!hostList) return;
-  
-  hostList.innerHTML = '';
-  
+
   if (hosts.length === 0) {
-    hostList.innerHTML = `
-      <div class="process-list-empty">
-        <p>No applications configured for composition mode.<br>
-        All applications will use direct input mode.</p>
-      </div>
-    `;
+    hostList.innerHTML = '<div class="settings-app-list-empty">No apps yet. Every app gets text directly as you type.</div>';
     return;
   }
-  
-  hosts.forEach(hostName => {
-    const item = document.createElement('div');
-    item.className = 'process-item';
-    item.innerHTML = `
-      <span class="process-name">${escapeHtml(hostName)}</span>
-      <button class="btn-remove" onclick="removeHostFromCompositionMode(${jsArg(hostName)})">Remove</button>
+
+  const infos = await lookupAppInfos(hosts);
+  hostList.innerHTML = infos.map(info => {
+    const icon = info.icon_base64
+      ? `<span class="settings-app-icon"><img src="data:image/png;base64,${escapeHtml(info.icon_base64)}" alt=""></span>`
+      : `<span class="settings-app-icon generic">${ICON_APP}</span>`;
+    const showId = info.display_name !== info.identifier;
+    return `
+      <div class="settings-app-row">
+        ${icon}
+        <span class="settings-app-name">${escapeHtml(info.display_name)}</span>
+        <span class="settings-app-id">${showId ? escapeHtml(info.identifier) : ''}</span>
+        <button class="settings-app-remove" onclick="removeHostFromCompositionMode(${jsArg(info.identifier)})" title="Remove" aria-label="Remove ${escapeHtml(info.display_name)}">${ICON_X}</button>
+      </div>
     `;
-    hostList.appendChild(item);
-  });
+  }).join('');
 }
 
 async function addHostToCompositionMode() {
@@ -592,7 +698,7 @@ async function removeHostFromCompositionMode(hostName) {
   try {
     await invoke('remove_composition_mode_host', { hostName });
     await loadCompositionModeHosts();
-    showSuccess(`Removed "${hostName}" from composition mode`);
+    showSuccess(`Removed ${appInfoCache.get(hostName)?.display_name || hostName}`);
   } catch (error) {
     console.error('Failed to remove host:', error);
     showError('Failed to remove host from composition mode');
@@ -770,18 +876,29 @@ function showModal(title, content, footer) {
 window.hideModal = function() {
   modal.classList.remove('show');
   // Remove any special modal classes
-  modal.classList.remove('modal-compact');
+  modal.classList.remove('modal-compact', 'modal-guide', 'modal-hotkey');
 }
 
 
-async function showConfirmDialog(title, message) {
+// Yes/no questions use the system's own dialog (an alert on macOS, a task
+// dialog on Windows, a GTK dialog on Linux). The in-page modal is only a
+// fallback for when the dialog plugin isn't there.
+async function showConfirmDialog(title, message, { okLabel = 'OK', cancelLabel = 'Cancel', kind = 'warning' } = {}) {
+  const dialog = window.__TAURI__?.dialog;
+  if (dialog?.ask) {
+    try {
+      return await dialog.ask(message, { title, kind, okLabel, cancelLabel });
+    } catch (error) {
+      console.error('Native dialog failed, using the in-page one:', error);
+    }
+  }
   return new Promise(resolve => {
     showModal(
       title,
       `<p>${escapeHtml(message)}</p>`,
       `
-        <button class="btn btn-secondary" onclick="hideModal(); window.confirmResolve(false);">Cancel</button>
-        <button class="btn btn-primary" onclick="hideModal(); window.confirmResolve(true);">Confirm</button>
+        <button class="btn btn-secondary" onclick="hideModal(); window.confirmResolve(false);">${escapeHtml(cancelLabel)}</button>
+        <button class="btn btn-primary" onclick="hideModal(); window.confirmResolve(true);">${escapeHtml(okLabel)}</button>
       `
     );
     window.confirmResolve = resolve;
@@ -843,284 +960,282 @@ function showError(message) {
   showToast(message, 'error');
 }
 
-// Hotkey configuration
-let currentHotkeyKeyboard = null;
-let recordedKeys = [];
+// Hotkey dialog
+//
+// The field records a shortcut as it's pressed: modifiers show while held,
+// and the shortcut is taken once a non-modifier key goes down. Esc cancels,
+// Backspace or Delete on its own removes the hotkey.
+const MODIFIER_CODES = /^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/;
+const MAC_SYMBOLS = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘' };
+const MAC_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
+
+let hotkeyDialog = null; // { keyboard, initial, choice: {kind, keys}, held: [] }
+
+function metaKeyName() {
+  const os = platformInfo?.os;
+  return os === 'windows' ? 'Win' : os === 'macos' ? 'Cmd' : 'Super';
+}
+
+// "Ctrl+Shift+Z" style parts for a key event's modifiers
+function heldModifiers(e) {
+  const keys = [];
+  if (e.ctrlKey) keys.push('Ctrl');
+  if (e.shiftKey) keys.push('Shift');
+  if (e.altKey) keys.push('Alt');
+  if (e.metaKey) keys.push(metaKeyName());
+  return keys;
+}
+
+// The hotkey name for a non-modifier key, from its physical code
+function hotkeyKeyName(e) {
+  const code = e.code || '';
+  const named = {
+    Space: 'Space', Enter: 'Enter', Tab: 'Tab', Escape: 'Esc', Backspace: 'Backspace',
+    Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+    ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+  };
+  if (named[code]) return named[code];
+  if (/^F\d{1,2}$/.test(code)) return code;
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
+  if (code) return code;
+  return e.key && e.key.length === 1 ? e.key.toUpperCase() : '';
+}
+
+// Stored hotkeys may be upper case ("CTRL+SHIFT+M"); use one spelling
+function normalizeHotkeyKey(key) {
+  const k = String(key).toLowerCase();
+  if (k === 'ctrl' || k === 'control') return 'Ctrl';
+  if (k === 'shift') return 'Shift';
+  if (k === 'alt' || k === 'option' || k === 'opt') return 'Alt';
+  if (['cmd', 'command', 'meta', 'super', 'win', 'windows'].includes(k)) return metaKeyName();
+  return key.length === 1 ? key.toUpperCase() : key;
+}
+
+// Keycap labels for recorded keys: symbols on macOS, names elsewhere
+function hotkeyCapLabels(rawKeys) {
+  const keys = rawKeys.map(normalizeHotkeyKey);
+  if (platformInfo?.os !== 'macos') return keys;
+  const mods = MAC_ORDER.filter(m => keys.includes(m));
+  const rest = keys.filter(k => !MAC_ORDER.includes(k));
+  return [...mods.map(m => MAC_SYMBOLS[m]), ...rest];
+}
+
+function hotkeyCapsHtml(labels, pending = false) {
+  const caps = labels.map(k => `<span class="hk-cap">${escapeHtml(k)}</span>`);
+  if (pending) caps.push('<span class="hk-cap hk-cap-pending"></span>');
+  return caps.join('');
+}
+
+// The keyboard's hotkey when the dialog opens
+function hotkeyChoiceFor(keyboard) {
+  if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
+    return keyboard.hotkey === ''
+      ? { kind: 'none', keys: [] }
+      : { kind: 'custom', keys: keyboard.hotkey.split('+'),
+          labels: keyboard.display_hotkey ? hotkeyParts(keyboard.display_hotkey) : null };
+  }
+  if (keyboard.default_hotkey) return { kind: 'default', keys: keyboard.default_hotkey.split('+') };
+  return { kind: 'none', keys: [] };
+}
+
+function defaultHotkeyLabels(keyboard) {
+  if (!keyboard.default_hotkey) return [];
+  return hotkeyParts(keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey));
+}
+
+function renderHotkeyDialog() {
+  if (!hotkeyDialog) return;
+  const { keyboard, choice, held, initial } = hotkeyDialog;
+  const field = document.getElementById('hk-field');
+  const status = document.getElementById('hk-status');
+  if (!field || !status) return;
+
+  let caps;
+  if (held.length) {
+    caps = hotkeyCapsHtml(hotkeyCapLabels(held), true);
+  } else if (choice.kind === 'none') {
+    caps = '<span class="hk-empty">No hotkey</span>';
+  } else if (choice.kind === 'default') {
+    caps = hotkeyCapsHtml(defaultHotkeyLabels(keyboard));
+  } else {
+    caps = hotkeyCapsHtml(choice.labels || hotkeyCapLabels(choice.keys));
+  }
+  document.getElementById('hk-keys').innerHTML = caps;
+
+  const recording = document.activeElement === field;
+  field.classList.toggle('recording', recording);
+  if (held.length) {
+    status.textContent = 'Now press a key to finish the shortcut.';
+  } else if (recording) {
+    status.textContent = 'Press the new shortcut. Esc cancels, Delete removes it.';
+  } else if (choice.kind === 'default') {
+    status.textContent = "This keyboard's default hotkey.";
+  } else if (choice.kind === 'custom') {
+    status.textContent = 'Your own hotkey.';
+  } else {
+    status.textContent = keyboard.default_hotkey
+      ? 'Switching to this keyboard by hotkey is turned off.'
+      : 'This keyboard has no default hotkey.';
+  }
+
+  const useDefault = document.getElementById('hk-use-default');
+  if (useDefault) useDefault.disabled = choice.kind === 'default';
+  document.getElementById('hk-remove').disabled = choice.kind === 'none';
+
+  const sameKeys = (a, b) => a.map(normalizeHotkeyKey).join('+') === b.map(normalizeHotkeyKey).join('+');
+  const changed = choice.kind !== initial.kind || !sameKeys(choice.keys, initial.keys);
+  document.getElementById('hk-save').disabled = !changed;
+}
+
+function showHotkeyMessage(text, kind = 'error') {
+  const box = document.getElementById('hk-message');
+  if (!box) return;
+  box.hidden = !text;
+  box.className = `hk-message ${kind}`;
+  box.textContent = text || '';
+}
+
+function setHotkeyChoice(kind, keys = []) {
+  hotkeyDialog.choice = { kind, keys };
+  hotkeyDialog.held = [];
+  showHotkeyMessage('');
+  renderHotkeyDialog();
+}
+
+function onHotkeyFieldKeyDown(e) {
+  // Leave Tab and Shift+Tab to move focus, so the dialog works from the keyboard
+  if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  const modifiers = heldModifiers(e);
+
+  if (MODIFIER_CODES.test(e.code) || e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') {
+    hotkeyDialog.held = modifiers;
+    showHotkeyMessage('');
+    renderHotkeyDialog();
+    return;
+  }
+
+  if (!modifiers.length && e.code === 'Escape') {
+    window.cancelHotkeyConfig();
+    return;
+  }
+  if (!modifiers.length && (e.code === 'Backspace' || e.code === 'Delete')) {
+    setHotkeyChoice('none');
+    return;
+  }
+
+  const key = hotkeyKeyName(e);
+  if (!key) return;
+  hotkeyDialog.held = [];
+  if (!modifiers.length && !/^F\d{1,2}$/.test(key)) {
+    const mods = platformInfo?.os === 'macos' ? '⌃, ⌥ or ⌘' : 'Ctrl or Alt';
+    showHotkeyMessage(`Add ${mods} so the hotkey doesn't get in the way of typing.`);
+    renderHotkeyDialog();
+    return;
+  }
+  setHotkeyChoice('custom', [...modifiers, key]);
+}
+
+function onHotkeyFieldKeyUp(e) {
+  if (!hotkeyDialog || !hotkeyDialog.held.length) return;
+  hotkeyDialog.held = heldModifiers(e);
+  renderHotkeyDialog();
+}
 
 window.configureHotkey = function(keyboardId) {
   const keyboard = keyboards.find(k => k.id === keyboardId);
   if (!keyboard) return;
-  
-  currentHotkeyKeyboard = keyboard;
-  recordedKeys = [];
-  
-  // Determine initial display value and state
-  let initialValue = '';
-  let statusText = '';
-  
-  if (keyboard.hotkey !== null && keyboard.hotkey !== undefined) {
-    // Custom hotkey is set
-    if (keyboard.hotkey === '') {
-      // Explicitly no hotkey
-      initialValue = '';
-      statusText = '<span style="color: var(--warning-color)">Currently: No hotkey (explicitly disabled)</span>';
-    } else {
-      // Custom hotkey
-      initialValue = keyboard.display_hotkey || formatHotkeyForDisplay(keyboard.hotkey);
-      recordedKeys = keyboard.hotkey.split('+');
-      statusText = '<span style="color: var(--success-color)">Currently: Custom hotkey</span>';
-    }
-  } else if (keyboard.default_hotkey) {
-    // Using default hotkey
-    initialValue = keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey);
-    recordedKeys = keyboard.default_hotkey.split('+');
-    statusText = '<span style="color: var(--primary-color)">Currently: Using default hotkey</span>';
-  } else {
-    // No hotkey at all
-    initialValue = '';
-    statusText = '<span style="color: var(--text-secondary)">Currently: No hotkey available</span>';
-  }
-  
-  // Add compact class to modal for hotkey configuration
-  modal.classList.add('modal-compact');
-  
+
+  const initial = hotkeyChoiceFor(keyboard);
+  hotkeyDialog = { keyboard, initial, choice: { ...initial }, held: [] };
+
+  const defaultCaps = defaultHotkeyLabels(keyboard);
+  modal.classList.add('modal-compact', 'modal-hotkey');
   showModal(
-    'Configure Hotkey',
+    `Hotkey for ${keyboard.name}`,
     `
-      <p>Configuring hotkey for: <strong>${escapeHtml(keyboard.name)}</strong></p>
-      ${statusText}
-      <div class="hotkey-input-container">
-        <input type="text" id="hotkey-input" class="hotkey-input" 
-               placeholder="Press key combination or leave empty..." 
-               value="${escapeHtml(initialValue)}"
-               readonly>
-        <button class="btn btn-secondary" onclick="clearHotkey()">Clear</button>
-        ${keyboard.default_hotkey ? 
-          `<button class="btn btn-secondary" onclick="useDefaultHotkey()">Use Default</button>` : 
-          ''
-        }
+      <p class="hk-intro">Press it anywhere to switch to <strong>${escapeHtml(keyboard.name)}</strong>.</p>
+      <button type="button" class="hk-field" id="hk-field" aria-label="Hotkey for ${escapeHtml(keyboard.name)}. Press a new shortcut to change it.">
+        <span class="hk-keys" id="hk-keys"></span>
+      </button>
+      <p class="hk-status" id="hk-status" aria-live="polite"></p>
+      <div class="hk-message" id="hk-message" role="alert" hidden></div>
+      <div class="hk-options">
+        ${keyboard.default_hotkey ? `
+          <button type="button" class="hk-option" id="hk-use-default">
+            Use default <span class="hk-option-caps">${hotkeyCapsHtml(defaultCaps)}</span>
+          </button>` : ''}
+        <button type="button" class="hk-option" id="hk-remove">No hotkey</button>
       </div>
-      <div id="hotkey-validation-error" class="validation-error" style="display: none; margin-top: 10px;"></div>
-      <p class="hotkey-hint">Press the desired key combination (e.g., Ctrl+Shift+M) or click Clear to remove hotkey</p>
-      ${keyboard.default_hotkey ? 
-        `<p class="hotkey-default">Default hotkey: ${escapeHtml(keyboard.default_display_hotkey || formatHotkeyForDisplay(keyboard.default_hotkey))}</p>` : 
-        '<p class="hotkey-default">No default hotkey available</p>'}
     `,
     `
       <button class="btn btn-secondary" onclick="cancelHotkeyConfig()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveHotkey()">Save</button>
+      <button class="btn btn-primary" id="hk-save" onclick="saveHotkey()">Save</button>
     `
   );
-  
-  // Focus on the input and set up key listeners
-  setTimeout(() => {
-    const input = document.getElementById('hotkey-input');
-    input.focus();
-    input.addEventListener('keydown', recordHotkey);
-  }, 100);
-}
 
-function recordHotkey(e) {
-  e.preventDefault();
-  e.stopPropagation();
-  
-  // Clear any validation error
-  const errorDiv = document.getElementById('hotkey-validation-error');
-  if (errorDiv) {
-    errorDiv.style.display = 'none';
-  }
-  
-  recordedKeys = [];
-  
-  // Record modifiers
-  if (e.ctrlKey) recordedKeys.push('Ctrl');
-  if (e.shiftKey) recordedKeys.push('Shift');
-  if (e.altKey) recordedKeys.push('Alt');
-  if (e.metaKey) {
-    // Platform-specific meta key name
-    if (platformInfo && platformInfo.os === 'windows') {
-      recordedKeys.push('Win');
-    } else if (platformInfo && platformInfo.os === 'macos') {
-      recordedKeys.push('Cmd');
-    } else {
-      recordedKeys.push('Super');
-    }
-  }
-  
-  // Record the main key - use e.code for reliability, especially with Ctrl+Alt
-  if (e.code) {
-    // Special keys mapping
-    const keyMap = {
-      'F1': 'F1', 'F2': 'F2', 'F3': 'F3', 'F4': 'F4',
-      'F5': 'F5', 'F6': 'F6', 'F7': 'F7', 'F8': 'F8',
-      'F9': 'F9', 'F10': 'F10', 'F11': 'F11', 'F12': 'F12',
-      'Space': 'Space', 'Enter': 'Enter', 'Tab': 'Tab',
-      'Escape': 'Esc', 'Backspace': 'Backspace', 'Delete': 'Delete',
-      'Home': 'Home', 'End': 'End', 'PageUp': 'PageUp', 'PageDown': 'PageDown',
-      'ArrowUp': 'Up', 'ArrowDown': 'Down', 'ArrowLeft': 'Left', 'ArrowRight': 'Right'
-    };
-    
-    // Check if it's a special key
-    if (keyMap[e.code]) {
-      recordedKeys.push(keyMap[e.code]);
-    }
-    // Handle digit keys (Digit0-Digit9)
-    else if (e.code.startsWith('Digit')) {
-      recordedKeys.push(e.code.replace('Digit', ''));
-    }
-    // Handle letter keys (KeyA-KeyZ)
-    else if (e.code.startsWith('Key')) {
-      recordedKeys.push(e.code.replace('Key', ''));
-    }
-    // Handle numpad keys
-    else if (e.code.startsWith('Numpad')) {
-      recordedKeys.push('Num' + e.code.replace('Numpad', ''));
-    }
-    // Handle other keys by code
-    else if (e.code && !e.code.includes('Shift') && !e.code.includes('Control') && !e.code.includes('Alt') && !e.code.includes('Meta')) {
-      // For other keys, try to extract a meaningful name
-      recordedKeys.push(e.code);
-    }
-  } else if (e.key && e.key.length === 1) {
-    // Fallback to e.key only if e.code is not available
-    recordedKeys.push(e.key.toUpperCase());
-  }
-  
-  // Update the input display
-  const hotkeyString = recordedKeys.join('+');
-  document.getElementById('hotkey-input').value = hotkeyString;
-}
+  const field = document.getElementById('hk-field');
+  field.addEventListener('keydown', onHotkeyFieldKeyDown);
+  field.addEventListener('keyup', onHotkeyFieldKeyUp);
+  field.addEventListener('focus', renderHotkeyDialog);
+  field.addEventListener('blur', () => {
+    if (hotkeyDialog) hotkeyDialog.held = [];
+    renderHotkeyDialog();
+  });
+  document.getElementById('hk-use-default')?.addEventListener('click', () => setHotkeyChoice('default', initial.kind === 'default' ? initial.keys : keyboard.default_hotkey.split('+')));
+  document.getElementById('hk-remove').addEventListener('click', () => setHotkeyChoice('none'));
 
-window.clearHotkey = function() {
-  recordedKeys = [];
-  document.getElementById('hotkey-input').value = '';
-  // Clear any validation error
-  const errorDiv = document.getElementById('hotkey-validation-error');
-  if (errorDiv) {
-    errorDiv.style.display = 'none';
-  }
-}
-
-window.useDefaultHotkey = function() {
-  if (currentHotkeyKeyboard && currentHotkeyKeyboard.default_hotkey) {
-    // Set special marker to indicate we want to use default
-    recordedKeys = ['USE_DEFAULT'];
-    document.getElementById('hotkey-input').value = currentHotkeyKeyboard.default_display_hotkey || formatHotkeyForDisplay(currentHotkeyKeyboard.default_hotkey);
-    // Clear any validation error
-    const errorDiv = document.getElementById('hotkey-validation-error');
-    if (errorDiv) {
-      errorDiv.style.display = 'none';
-    }
-  }
+  renderHotkeyDialog();
+  setTimeout(() => field.focus(), 50);
 }
 
 window.cancelHotkeyConfig = function() {
-  const input = document.getElementById('hotkey-input');
-  if (input) {
-    input.removeEventListener('keydown', recordHotkey);
-  }
-  currentHotkeyKeyboard = null;
-  recordedKeys = [];
+  hotkeyDialog = null;
   hideModal();
 }
 
-// Validate hotkey using backend logic
-async function validateHotkey(hotkeyString, recordedKeys) {
-  if (!hotkeyString) {
-    return { valid: true }; // Empty hotkey is valid (removes hotkey)
-  }
-  
-  // Special case for "use default" - don't validate the displayed string
-  if (recordedKeys && recordedKeys.length === 1 && recordedKeys[0] === 'USE_DEFAULT') {
-    return { valid: true };
-  }
-  
-  try {
-    await invoke('validate_hotkey', { hotkey: hotkeyString });
-    return { valid: true };
-  } catch (error) {
-    return { 
-      valid: false, 
-      error: error.toString().replace('Error: ', '')
-    };
-  }
-}
-
 window.saveHotkey = async function() {
-  const input = document.getElementById('hotkey-input');
-  if (input) {
-    input.removeEventListener('keydown', recordHotkey);
-  }
-  
-  if (currentHotkeyKeyboard) {
+  if (!hotkeyDialog) return;
+  const { keyboard, choice } = hotkeyDialog;
+  const saveButton = document.getElementById('hk-save');
+
+  let hotkeyValue;
+  let successMessage;
+  if (choice.kind === 'default') {
+    hotkeyValue = null;
+    successMessage = 'Using the default hotkey';
+  } else if (choice.kind === 'none') {
+    hotkeyValue = '';
+    successMessage = 'Hotkey removed';
+  } else {
+    hotkeyValue = choice.keys.join('+');
+    successMessage = 'Hotkey saved';
     try {
-      let hotkeyValue;
-      let successMessage;
-      
-      if (recordedKeys.length === 1 && recordedKeys[0] === 'USE_DEFAULT') {
-        // User wants to use default hotkey - send null
-        hotkeyValue = null;
-        successMessage = 'Restored default hotkey';
-      } else if (recordedKeys.length === 0) {
-        // User cleared the hotkey - send empty string
-        hotkeyValue = "";
-        successMessage = 'Hotkey removed';
-      } else {
-        // User set a custom hotkey
-        hotkeyValue = recordedKeys.join('+');
-        
-        // Validate the hotkey before saving
-        const validation = await validateHotkey(hotkeyValue, recordedKeys);
-        
-        if (!validation.valid) {
-          // Show error in the modal
-          const errorDiv = document.getElementById('hotkey-validation-error');
-          if (errorDiv) {
-            errorDiv.textContent = validation.error;
-            errorDiv.style.display = 'block';
-            errorDiv.className = 'validation-error';
-          }
-          // Re-add the event listener since we removed it at the start
-          if (input) {
-            input.addEventListener('keydown', recordHotkey);
-          }
-          return; // Don't close the dialog
-        }
-        
-        // Check if hotkey has modifiers (warning only)
-        const hasModifier = /Ctrl|Alt|Shift|Win|Cmd|Meta|Super/i.test(hotkeyValue);
-        if (!hasModifier) {
-          const errorDiv = document.getElementById('hotkey-validation-error');
-          if (errorDiv) {
-            errorDiv.textContent = '⚠️ Warning: Hotkey without modifiers may interfere with normal typing. Consider adding Ctrl, Alt, or Shift.';
-            errorDiv.style.display = 'block';
-            errorDiv.className = 'validation-warning';
-          }
-        }
-        
-        successMessage = 'Hotkey configured';
-      }
-      
-      await invoke('update_hotkey', {
-        keyboardId: currentHotkeyKeyboard.id,
-        hotkey: hotkeyValue
-      });
-      
-      // Reload keyboard list to get the updated display_hotkey from backend
-      await loadKeyboards();
-      await updateTrayMenu();
-      
-      showSuccess(successMessage);
-      
-      // Only close modal on success
-      currentHotkeyKeyboard = null;
-      recordedKeys = [];
-      hideModal();
+      await invoke('validate_hotkey', { hotkey: hotkeyValue });
     } catch (error) {
-      console.error('Failed to save hotkey:', error);
-      showError('Failed to save hotkey: ' + (error.message || error));
-      // Don't close the dialog on error
+      showHotkeyMessage(String(error).replace(/^Error:\s*/, ''));
+      document.getElementById('hk-field')?.focus();
+      return;
     }
+  }
+
+  if (saveButton) saveButton.disabled = true;
+  try {
+    await invoke('update_hotkey', { keyboardId: keyboard.id, hotkey: hotkeyValue });
+    // Reload so the list shows the backend's display form of the hotkey
+    await loadKeyboards();
+    await updateTrayMenu();
+    hotkeyDialog = null;
+    hideModal();
+    showSuccess(successMessage);
+  } catch (error) {
+    console.error('Failed to save hotkey:', error);
+    showHotkeyMessage('Couldn\'t save the hotkey: ' + (error.message || error));
+    if (saveButton) saveButton.disabled = false;
   }
 }
 
@@ -1153,37 +1268,27 @@ window.toggleCollapsible = function(header) {
 let updateInfo = null;
 
 window.checkForUpdates = async function() {
-  const button = document.querySelector('button[onclick="checkForUpdates()"]');
+  const button = document.getElementById('check-updates-btn');
   const statusElement = document.getElementById('update-status');
-  const statusContainer = document.getElementById('update-status-container');
-  
-  // Show loading state
+
   button.disabled = true;
-  button.textContent = 'Checking...';
-  statusContainer.style.display = 'block';
-  statusElement.textContent = 'Checking for updates...';
-  statusElement.className = 'update-status checking';
-  
+  button.textContent = 'Checking…';
+  statusElement.textContent = 'Checking for updates…';
+
   try {
     updateInfo = await invoke('check_for_update');
-    
-    // Update current version display
     document.getElementById('current-version').textContent = updateInfo.current_version;
-    
+
     if (updateInfo.update_available) {
-      statusElement.textContent = `New version ${updateInfo.latest_version} is available!`;
-      statusElement.className = 'update-status available';
-      
-      // Open update window (manual check - always show)
+      statusElement.textContent = `Version ${updateInfo.latest_version} is available`;
       await showUpdateWindow(updateInfo, true);
     } else {
-      statusElement.textContent = 'You are using the latest version.';
-      statusElement.className = 'update-status up-to-date';
+      const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      statusElement.textContent = `Up to date · checked at ${time}`;
     }
   } catch (error) {
     console.error('Failed to check for updates:', error);
-    statusElement.textContent = 'Failed to check for updates. Please try again later.';
-    statusElement.className = 'update-status error';
+    statusElement.textContent = 'Could not check for updates. Try again later.';
   } finally {
     button.disabled = false;
     button.textContent = 'Check for Updates';
@@ -1219,9 +1324,9 @@ window.showUpdateWindow = async function(updateInfo, isManualCheck = false) {
     
     const updateWindow = new WebviewWindow(windowLabel, {
       url: `update-window.html?updateInfo=${encodeURIComponent(JSON.stringify(updateInfo))}`,
-      title: 'KeyMagic Update Available',
-      width: 600,
-      height: 450,
+      title: 'Update Available',
+      width: 540,
+      height: 500,
       center: true,
       resizable: true,
       alwaysOnTop: false,
@@ -1260,24 +1365,17 @@ async function loadCurrentVersion() {
 
 // Load version on about page
 async function loadAboutVersion() {
+  const versionElement = document.getElementById('about-version');
+  const platformElement = document.getElementById('about-platform');
   try {
-    const aboutVersionElement = document.getElementById('about-version');
-    if (aboutVersionElement) {
-      try {
-        const version = await invoke('get_app_version');
-        aboutVersionElement.textContent = version;
-      } catch (error) {
-        console.error('Failed to get app version:', error);
-        aboutVersionElement.textContent = '2.0.0';
-      }
-    }
+    versionElement.textContent = `Version ${await invoke('get_app_version')}`;
   } catch (error) {
-    console.error('Failed to load about version:', error);
-    const aboutVersionElement = document.getElementById('about-version');
-    if (aboutVersionElement) {
-      aboutVersionElement.textContent = '-';
-    }
+    console.error('Failed to get app version:', error);
+    versionElement.textContent = '';
   }
+  const names = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+  const os = platformInfo && names[platformInfo.os];
+  platformElement.textContent = os ? ` · ${os}` : '';
 }
 
 // Language profile management
@@ -1342,65 +1440,75 @@ function updateLanguageChangesUI() {
 function renderEnabledLanguages() {
   const enabledList = document.getElementById('enabled-languages-list');
   enabledList.innerHTML = '';
-  
+
   if (enabledLanguageCodes.size === 0) {
-    enabledList.innerHTML = '<div class="enabled-languages-empty">No languages enabled. Search above to add languages.</div>';
+    enabledList.innerHTML = '<span class="settings-row-sub">No languages yet. Add one above.</span>';
     updateLanguageChangesUI();
     return;
   }
-  
-  // Sort enabled languages by name
+
   const enabledLanguages = allLanguages
     .filter(([code]) => enabledLanguageCodes.has(code))
     .sort((a, b) => a[1].localeCompare(b[1]));
-  
+
   enabledLanguages.forEach(([code, name]) => {
-    const tag = document.createElement('div');
-    tag.className = 'enabled-language-tag';
-    
+    const chip = document.createElement('span');
+    chip.className = 'language-chip';
+
     const nameSpan = document.createElement('span');
     nameSpan.textContent = name;
-    
+
     const removeBtn = document.createElement('button');
-    removeBtn.className = 'enabled-language-remove';
-    removeBtn.innerHTML = '×';
+    removeBtn.textContent = '×';
     removeBtn.title = `Remove ${name}`;
+    removeBtn.setAttribute('aria-label', `Remove ${name}`);
     removeBtn.onclick = () => removeLanguage(code);
-    
-    tag.appendChild(nameSpan);
-    tag.appendChild(removeBtn);
-    
-    enabledList.appendChild(tag);
+
+    chip.appendChild(nameSpan);
+    chip.appendChild(removeBtn);
+    enabledList.appendChild(chip);
   });
-  
+
   updateLanguageChangesUI();
+}
+
+function setLanguageSearchOpen(open) {
+  const wrap = document.getElementById('language-search-wrap');
+  const input = document.getElementById('language-search');
+  wrap.hidden = !open;
+  if (open) {
+    input.focus();
+  } else {
+    input.value = '';
+    document.getElementById('language-search-results').classList.add('hidden');
+  }
 }
 
 function setupLanguageSearch() {
   const searchInput = document.getElementById('language-search');
   const searchResults = document.getElementById('language-search-results');
-  
+  const addButton = document.getElementById('add-language-btn');
+
+  addButton.addEventListener('click', () => {
+    setLanguageSearchOpen(document.getElementById('language-search-wrap').hidden);
+  });
+
   searchInput.addEventListener('input', (e) => {
     clearTimeout(languageSearchTimeout);
     const query = e.target.value.trim();
-    
     if (query.length === 0) {
       searchResults.classList.add('hidden');
       return;
     }
-    
-    // Debounce search
     languageSearchTimeout = setTimeout(async () => {
       await performLanguageSearch(query);
     }, 300);
   });
-  
-  searchInput.addEventListener('focus', async (e) => {
-    if (e.target.value.trim().length > 0) {
-      await performLanguageSearch(e.target.value.trim());
-    }
+
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setLanguageSearchOpen(false);
   });
-  
+
   // Close search results when clicking outside
   document.addEventListener('click', (e) => {
     if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
@@ -1468,9 +1576,7 @@ async function addLanguage(code) {
   // Update UI
   renderEnabledLanguages();
   
-  // Hide search results and clear search
-  document.getElementById('language-search-results').classList.add('hidden');
-  document.getElementById('language-search').value = '';
+  setLanguageSearchOpen(false);
   
   // Find language name for notification
   const language = allLanguages.find(([c]) => c === code);
@@ -1555,6 +1661,9 @@ async function loadPlatformInfo() {
   try {
     platformInfo = await invoke('get_platform_info');
     console.log('Platform info:', platformInfo);
+    if (['macos', 'windows', 'linux'].includes(platformInfo.os)) {
+      setPlatformClass(platformInfo.os);
+    }
     
     // Update UI based on platform
     updatePlatformSpecificUI();
@@ -1574,170 +1683,67 @@ async function loadPlatformInfo() {
 }
 
 function updatePlatformSpecificUI() {
-  // Hide tabs that have no content for the current platform
-  const inputMethodTab = document.querySelector('.settings-tab[data-tab="input-method"]');
-  const advancedTab = document.querySelector('.settings-tab[data-tab="advanced"]');
-  
-  // Check if tabs should be visible based on platform
-  let showInputMethodTab = false;
-  let showAdvancedTab = false;
-  
-  if (platformInfo.os === 'windows') {
-    showInputMethodTab = platformInfo.features.language_profiles;
-    showAdvancedTab = true; // Has composition mode and preview window
-  } else if (platformInfo.os === 'macos') {
-    showInputMethodTab = true; // Has IMK management
-    showAdvancedTab = true; // Has direct mode
-  } else if (platformInfo.os === 'linux') {
-    // Check if IBus is installed
-    showInputMethodTab = true; // Show for IBus configuration
-    showAdvancedTab = false;
-  } else {
-    // Other platforms
-    showInputMethodTab = false;
-    showAdvancedTab = false;
-  }
-  
-  // Hide/show tabs based on platform
-  if (inputMethodTab) {
-    inputMethodTab.style.display = showInputMethodTab ? 'block' : 'none';
-  }
-  if (advancedTab) {
-    advancedTab.style.display = showAdvancedTab ? 'block' : 'none';
-  }
-  
-  // If only General tab is visible, hide the tab bar entirely for cleaner look
-  const settingsTabs = document.querySelector('.settings-tabs');
-  const visibleTabs = document.querySelectorAll('.settings-tab:not([style*="display: none"])');
-  if (settingsTabs && visibleTabs.length <= 1) {
-    settingsTabs.style.display = 'none';
-    // Make sure General panel is visible when tabs are hidden
-    const generalPanel = document.querySelector('.settings-tab-panel[data-panel="general"]');
-    if (generalPanel) {
-      generalPanel.classList.add('active');
-    }
-  }
-  
-  // Hide language profiles section if not supported
-  const languageSection = document.querySelector('.settings-section:has(#language-search)');
-  if (languageSection && !platformInfo.features.language_profiles) {
-    languageSection.style.display = 'none';
-  } else if (languageSection) {
-    // Update language settings description based on platform
-    const langDesc = document.getElementById('language-settings-description');
-    if (langDesc) {
-      if (platformInfo.os === 'windows') {
-        langDesc.textContent = 'Manage which languages KeyMagic appears under in Windows language settings.';
-      } else if (platformInfo.os === 'macos') {
-        langDesc.textContent = 'Manage which languages KeyMagic appears under in macOS language settings.';
-      } else {
-        langDesc.textContent = 'Manage which languages KeyMagic appears under in system language settings.';
-      }
-    }
-  }
-  
-  // Handle composition/direct mode sections based on platform
-  const compositionSection = document.getElementById('composition-mode-section');
-  const directModeSection = document.getElementById('direct-mode-section');
-  
-  if (platformInfo.features.composition_mode) {
-    // Direct mode is the default; the composition mode list holds the exceptions.
-    if (compositionSection) compositionSection.style.display = 'block';
-    if (directModeSection) directModeSection.style.display = 'none';
-  } else {
-    // Platform doesn't support composition mode at all
-    if (compositionSection) compositionSection.style.display = 'none';
-    if (directModeSection) directModeSection.style.display = 'none';
-  }
-  
-  // Hide Windows input settings button if not on Windows
-  const windowsSettingsBtn = document.querySelector('button[onclick="openWindowsInputSettings()"]');
-  if (windowsSettingsBtn && platformInfo.os !== 'windows') {
-    windowsSettingsBtn.style.display = 'none';
-  }
-  
-  // Show preview window section only on Windows
-  const previewWindowSection = document.getElementById('preview-window-section');
-  if (previewWindowSection) {
-    if (platformInfo.os === 'windows') {
-      previewWindowSection.style.display = 'block';
-    } else {
-      previewWindowSection.style.display = 'none';
-    }
-  }
-  
-  // Show/hide IMK management section for macOS
-  const imkSection = document.getElementById('imk-management-section');
-  if (imkSection) {
-    if (platformInfo.os === 'macos') {
-      imkSection.style.display = 'block';
-      // Load IMK status when settings page is shown
-      if (document.getElementById('settings-page').classList.contains('active')) {
-        loadIMKStatus();
-      }
-    } else {
-      imkSection.style.display = 'none';
-    }
-  }
-  
-  // Show/hide IBus settings section for Linux
-  const ibusSection = document.getElementById('ibus-settings-section');
-  if (ibusSection) {
-    if (platformInfo.os === 'linux') {
-      ibusSection.style.display = 'block';
-      // Load IBus config when settings page is shown
-      if (document.getElementById('settings-page').classList.contains('active')) {
-        loadIBusConfig();
-      }
-    } else {
-      ibusSection.style.display = 'none';
-    }
-  }
+  // Elements marked data-os="macos windows" only show on those platforms;
+  // data-feature additionally requires that platform feature.
+  const os = platformInfo.os;
+  const features = platformInfo.features || {};
+  document.querySelectorAll('[data-os]').forEach(el => {
+    const platforms = el.dataset.os.split(/\s+/);
+    const feature = el.dataset.feature;
+    el.hidden = !(platforms.includes(os) && (!feature || features[feature]));
+  });
 }
 
 // IMK Management Functions (macOS)
 async function loadIMKStatus() {
   if (!platformInfo || platformInfo.os !== 'macos') return;
-  
+
   const statusText = document.getElementById('imk-status-text');
+  const pill = document.getElementById('imk-status-pill');
   const reinstallBtn = document.getElementById('reinstall-imk-btn');
+  const reinstallLabel = document.getElementById('reinstall-imk-label');
+  const reinstallSub = document.getElementById('reinstall-imk-sub');
+  const uninstallRow = document.getElementById('uninstall-imk-row');
   const uninstallBtn = document.getElementById('uninstall-imk-btn');
-  
   if (!statusText) return;
-  
+
+  const setPill = (text, kind) => {
+    pill.hidden = false;
+    pill.textContent = text;
+    pill.className = `status-pill ${kind}`;
+  };
+
   try {
     const imkInfo = await invoke('check_imk_status');
-    
-    if (imkInfo.installed) {
-      if (imkInfo.needs_update) {
-        statusText.innerHTML = `<span style="color: var(--warning-color);">Version ${escapeHtml(imkInfo.version || 'unknown')} installed (update available)</span>`;
-        if (reinstallBtn) {
-          reinstallBtn.textContent = 'Update Input Method';
-          reinstallBtn.style.display = 'inline-block';
-        }
-      } else {
-        statusText.innerHTML = `<span style="color: var(--success-color);">Version ${escapeHtml(imkInfo.version || 'unknown')} installed${imkInfo.enabled_in_system ? ' and enabled' : ''}</span>`;
-        if (reinstallBtn) {
-          reinstallBtn.textContent = 'Reinstall Input Method';
-          reinstallBtn.style.display = 'inline-block';
-        }
-      }
-      if (uninstallBtn) {
-        uninstallBtn.style.display = 'inline-block';
-      }
+    const version = imkInfo.version || 'unknown';
+
+    if (!imkInfo.installed) {
+      statusText.textContent = 'Not installed. KeyMagic can\'t type until it is installed.';
+      setPill('Not installed', 'error');
+      reinstallLabel.textContent = 'Install';
+      reinstallSub.textContent = 'Install the KeyMagic input method';
+      reinstallBtn.textContent = 'Install';
+      uninstallRow.hidden = true;
+    } else if (imkInfo.needs_update) {
+      statusText.textContent = `Version ${version} installed · a newer version is included with this app`;
+      setPill('Update available', 'warn');
+      reinstallLabel.textContent = 'Update';
+      reinstallSub.textContent = 'Install the newer input method';
+      reinstallBtn.textContent = 'Update';
+      uninstallRow.hidden = false;
     } else {
-      statusText.innerHTML = '<span style="color: var(--error-color);">Not installed</span>';
-      if (reinstallBtn) {
-        reinstallBtn.textContent = 'Install Input Method';
-        reinstallBtn.style.display = 'inline-block';
-      }
-      if (uninstallBtn) {
-        uninstallBtn.style.display = 'none';
-      }
+      statusText.textContent = `Installed · version ${version}${imkInfo.enabled_in_system ? ' · enabled in Input Sources' : ' · not added to Input Sources yet'}`;
+      setPill(imkInfo.enabled_in_system ? 'Ready' : 'Not enabled', imkInfo.enabled_in_system ? 'ok' : 'warn');
+      reinstallLabel.textContent = 'Repair';
+      reinstallSub.textContent = 'Reinstall the input method if typing stops working';
+      reinstallBtn.textContent = 'Reinstall';
+      uninstallRow.hidden = false;
     }
+    if (uninstallBtn) uninstallBtn.textContent = 'Uninstall…';
   } catch (error) {
     console.error('Failed to check IMK status:', error);
-    statusText.innerHTML = '<span style="color: var(--error-color);">Failed to check status</span>';
+    statusText.textContent = 'Could not check the input method';
+    setPill('Unknown', 'error');
   }
 }
 
@@ -1783,8 +1789,9 @@ window.reinstallIMK = async function() {
 window.uninstallIMK = async function() {
   // Confirm before uninstalling
   const confirmed = await showConfirmDialog(
-    'Uninstall Input Method?',
-    'This will remove the KeyMagic Input Method component. You won\'t be able to type using KeyMagic until it\'s reinstalled. Are you sure you want to continue?'
+    'Uninstall the KeyMagic input method?',
+    'You won\'t be able to type with KeyMagic in any app until you install it again from Settings.',
+    { okLabel: 'Uninstall' }
   );
   
   if (!confirmed) return;
@@ -1836,24 +1843,75 @@ window.openInputSourcesSettings = async function() {
 // IBus Configuration Functions (Linux)
 async function loadIBusConfig() {
   if (!platformInfo || platformInfo.os !== 'linux') return;
-  
+
   const symbolElement = document.getElementById('ibus-symbol');
-  if (!symbolElement) return;
-  
+  const statusText = document.getElementById('ibus-status-text');
+  const pill = document.getElementById('ibus-status-pill');
+  if (!statusText) return;
+
   try {
     const ibusConfig = await invoke('get_ibus_config');
-    
+    pill.hidden = false;
     if (ibusConfig.config_exists) {
       symbolElement.textContent = ibusConfig.symbol;
-      symbolElement.style.color = 'var(--text-primary)';
+      statusText.textContent = 'Registered with IBus';
+      pill.textContent = 'Ready';
+      pill.className = 'status-pill ok';
     } else {
-      symbolElement.textContent = 'Not installed';
-      symbolElement.style.color = 'var(--error-color)';
+      symbolElement.textContent = '';
+      statusText.textContent = `Not registered: ${ibusConfig.config_path} is missing. Reinstall KeyMagic.`;
+      pill.textContent = 'Not installed';
+      pill.className = 'status-pill error';
     }
   } catch (error) {
     console.error('Failed to load IBus config:', error);
-    symbolElement.textContent = 'Error loading config';
-    symbolElement.style.color = 'var(--error-color)';
+    statusText.textContent = 'Could not read the IBus configuration';
+  }
+}
+
+window.restartIBus = async function() {
+  const button = document.getElementById('restart-ibus-btn');
+  button.disabled = true;
+  button.textContent = 'Restarting…';
+  try {
+    await invoke('restart_ibus');
+    showSuccess('IBus restarted');
+  } catch (error) {
+    console.error('Failed to restart IBus:', error);
+    showError('Failed to restart IBus: ' + error);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Restart';
+  }
+}
+
+window.openLinuxKeyboardSettings = async function() {
+  try {
+    await invoke('open_linux_keyboard_settings');
+  } catch (error) {
+    showError(String(error));
+  }
+}
+
+async function loadKeyboardsFolder() {
+  const pathElement = document.getElementById('keyboards-folder-path');
+  if (!pathElement) return;
+  try {
+    pathElement.textContent = await invoke('get_keyboards_folder');
+  } catch (error) {
+    console.error('Failed to get keyboards folder:', error);
+  }
+  const button = document.getElementById('open-folder-btn');
+  if (button && platformInfo) {
+    button.textContent = platformInfo.os === 'macos' ? 'Show in Finder' : 'Open Folder';
+  }
+}
+
+window.openKeyboardsFolder = async function() {
+  try {
+    await invoke('open_keyboards_folder');
+  } catch (error) {
+    showError('Failed to open the keyboards folder: ' + error);
   }
 }
 
@@ -1892,40 +1950,6 @@ window.copyCode = async function(button) {
 }
 
 
-// Settings Tab Management
-function initSettingsTabs() {
-  const tabs = document.querySelectorAll('.settings-tab');
-  const panels = document.querySelectorAll('.settings-tab-panel');
-  
-  tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      const targetPanel = tab.dataset.tab;
-      
-      // Update active tab
-      tabs.forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      
-      // Update active panel
-      panels.forEach(panel => {
-        if (panel.dataset.panel === targetPanel) {
-          panel.classList.add('active');
-        } else {
-          panel.classList.remove('active');
-        }
-      });
-      
-      // Load data for the active tab if needed
-      if (targetPanel === 'input-method' && platformInfo) {
-        if (platformInfo.os === 'macos') {
-          loadIMKStatus();
-        } else if (platformInfo.os === 'linux') {
-          loadIBusConfig();
-        }
-      }
-    });
-  });
-}
-
 // Initialize
 async function init() {
   // Initialize DOM elements
@@ -1941,9 +1965,9 @@ async function init() {
   
   // Set up event listeners
   setupEventListeners();
+  setupTitleBar();
+  setupLayoutView();
   
-  // Initialize settings tabs
-  initSettingsTabs();
   
   // Initialize converter
   initializeConverter();
@@ -2004,6 +2028,7 @@ async function init() {
   try {
     await loadKeyboards();
     await loadSettings();
+    updateSetupBanner();
     
     // Only load language profiles if supported
     if (platformInfo && platformInfo.features.language_profiles) {
@@ -2101,9 +2126,9 @@ async function showImportWizard() {
     
     const wizardWindow = new WebviewWindow('import-wizard', {
       url: 'import-wizard.html',
-      title: 'Keyboard Import Wizard',
-      width: 600,
-      height: 500,
+      title: 'Add Keyboards',
+      width: 540,
+      height: 460,
       center: true,
       resizable: true,
       skipTaskbar: false,
@@ -2131,250 +2156,385 @@ async function showImportWizard() {
 // Converter Page Functions
 let selectedKmsFile = null;
 
-function initializeConverter() {
-  const fileInput = document.getElementById('kms-file-input');
-  const fileLabel = document.querySelector('.file-input-label');
-  const selectedFileInfo = document.getElementById('selected-file-info');
-  const validationResult = document.getElementById('validation-result');
-  const convertBtn = document.getElementById('convert-btn');
-  const convertAndImportBtn = document.getElementById('convert-and-import-btn');
-  const conversionResult = document.getElementById('conversion-result');
-  
-  if (!fileInput) return; // Converter page not loaded yet
-  
-  // Replace file input with button click to use dialog
-  fileLabel.addEventListener('click', async (e) => {
-    e.preventDefault();
-    
-    const { open } = window.__TAURI__.dialog;
-    
-    // Open file dialog
-    const selected = await open({
-      multiple: false,
-      filters: [{
-        name: 'KeyMagic Script',
-        extensions: ['kms']
-      }],
-      title: 'Select KMS File'
-    });
-    
-    if (!selected) {
-      resetConverterUI();
-      return;
-    }
-    
-    selectedKmsFile = selected;
-    const fileName = selected.split(/[\\/]/).pop(); // Get file name from path
-    
-    // Create a more refined file display
-    selectedFileInfo.innerHTML = `
-      <div class="selected-file-display">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" class="file-icon">
-          <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 0v12h8V8h-3a1 1 0 01-1-1V4H6zm5 0v2h2.586L11 3.414V4z" clip-rule="evenodd"/>
-        </svg>
-        <span class="file-name">${escapeHtml(fileName)}</span>
-        <button class="clear-file-btn" onclick="window.clearSelectedFile()">
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
-          </svg>
-        </button>
-      </div>
-    `;
-    selectedFileInfo.style.display = 'block';
-    
-    // Validate the KMS file
-    try {
-      const validationMsg = await invoke('validate_kms_file', { 
-        filePath: selected
-      });
-      
-      validationResult.innerHTML = `
-        <div class="validation-success">
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-          </svg>
-          ${escapeHtml(validationMsg).replace(/\n/g, '<br>')}
-        </div>
-      `;
-      validationResult.style.display = 'block';
-      
-      // Enable convert buttons
-      convertBtn.disabled = false;
-      convertAndImportBtn.disabled = false;
-    } catch (error) {
-      showValidationError(error.toString());
-      convertBtn.disabled = true;
-      convertAndImportBtn.disabled = true;
-    }
-  });
-  
-  convertBtn.addEventListener('click', async () => {
-    await convertKmsFile(false);
-  });
-  
-  convertAndImportBtn.addEventListener('click', async () => {
-    await convertKmsFile(true);
-  });
-  
-  function resetConverterUI() {
-    selectedKmsFile = null;
-    selectedFileInfo.textContent = '';
-    selectedFileInfo.style.display = 'none';
-    validationResult.style.display = 'none';
-    conversionResult.style.display = 'none';
-    convertBtn.disabled = true;
-    convertAndImportBtn.disabled = true;
-  }
-  
-  // Clear selected file function
-  window.clearSelectedFile = function() {
-    resetConverterUI();
-  }
-  
-  function showValidationError(error) {
-    validationResult.innerHTML = `
-      <div class="validation-error">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
-        </svg>
-        ${escapeHtml(error)}
-      </div>
-    `;
-    validationResult.style.display = 'block';
-  }
-}
+// ------------------------------------------------------------------
+// Create Keyboard: open a .kms script, compile it on every save, show
+// errors with the lines around them, and install or save the result.
+// ------------------------------------------------------------------
 
-async function convertKmsFile(shouldImport) {
-  if (!selectedKmsFile) return;
-  
-  const conversionResult = document.getElementById('conversion-result');
-  const convertBtn = document.getElementById('convert-btn');
-  const convertAndImportBtn = document.getElementById('convert-and-import-btn');
-  
-  // Disable buttons during conversion
-  convertBtn.disabled = true;
-  convertAndImportBtn.disabled = true;
-  
+const KMS_GUIDE_URL = 'https://github.com/thantthet/keymagic-3/blob/master/docs/KMS_FORMAT.md';
+const RECENT_KMS_KEY = 'recent_kms';
+const RECENT_KMS_MAX = 6;
+
+const ICON_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>';
+const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+const ICON_ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>';
+
+const createState = { path: null, preview: null, mtime: 0, compiledAt: null, watchTimer: null, recent: [] };
+
+const fileName = (path) => path.split(/[\\/]/).pop();
+
+// Recent scripts are page state, so they live in the web view's storage,
+// which persists on every platform.
+function loadRecentScripts() {
   try {
-    // Get file name from path
-    const fileName = selectedKmsFile.split(/[\\/]/).pop();
-    const outputFileName = fileName.replace('.kms', '.km2');
-    let outputPath;
-    
-    if (shouldImport) {
-      // For import, we'll use a temporary path
-      const { tempDir, join } = window.__TAURI__.path;
-      const tempDirPath = await tempDir();
-      outputPath = await join(tempDirPath, outputFileName);
-    } else {
-      // For save, let user choose location
-      outputPath = await saveFileDialog(outputFileName);
-      if (!outputPath) {
-        // User cancelled save dialog
-        convertBtn.disabled = false;
-        convertAndImportBtn.disabled = false;
-        return;
-      }
-    }
-    
-    // Convert the file
-    await invoke('convert_kms_file', {
-      inputPath: selectedKmsFile,
-      outputPath: outputPath
-    });
-    
-    // Show success message
-    if (shouldImport) {
-      // Import the converted keyboard
-      try {
-        // Check if this will be the first keyboard
-        const wasEmpty = keyboards.length === 0;
-        
-        const keyboard = await invoke('import_keyboard', { filePath: outputPath });
-        
-        // Mark this keyboard as recently added
-        recentlyAddedKeyboardIds.add(keyboard.id);
-        
-        // Auto-activate if it's the first keyboard
-        if (wasEmpty) {
-          try {
-            await invoke('set_active_keyboard', { keyboardId: keyboard.id });
-            showToast(`Activated first keyboard: ${keyboard.name}`, 'info');
-          } catch (error) {
-            console.error('Failed to auto-activate first keyboard:', error);
-          }
-        }
-        
-        // Switch to keyboards page
-        switchPage('keyboards');
-        
-        // Load keyboards to show the new one
-        await loadKeyboards();
-        await updateTrayMenu();
-        
-        showSuccess(`Keyboard "${keyboard.name}" has been imported successfully`);
-        
-        // Remove "just added" label after 60 seconds (1 minute)
-        setTimeout(() => {
-          recentlyAddedKeyboardIds.delete(keyboard.id);
-          renderKeyboardList();
-        }, 60000);
-        
-        // Re-enable buttons before returning
-        convertBtn.disabled = false;
-        convertAndImportBtn.disabled = false;
-        
-        return; // Don't show conversion result since we switched pages
-      } catch (importError) {
-        conversionResult.innerHTML = `
-          <div class="conversion-warning">
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-            </svg>
-            <div>
-              <strong>Conversion successful but import failed:</strong><br>
-              ${escapeHtml(importError)}
-            </div>
-          </div>
-        `;
-      }
-    } else {
-      conversionResult.innerHTML = `
-        <div class="conversion-success">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-          </svg>
-          <div>
-            <strong>Conversion successful!</strong><br>
-            File saved as: ${escapeHtml(outputFileName)}
-          </div>
-        </div>
-      `;
-    }
-    
-    conversionResult.style.display = 'block';
-    
+    createState.recent = JSON.parse(localStorage.getItem(RECENT_KMS_KEY) || '[]');
   } catch (error) {
-    conversionResult.innerHTML = `
-      <div class="conversion-error">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
-        </svg>
-        <div>
-          <strong>Conversion failed:</strong><br>
-          ${escapeHtml(error)}
-        </div>
-      </div>
-    `;
-    conversionResult.style.display = 'block';
-  } finally {
-    // Re-enable buttons
-    convertBtn.disabled = false;
-    convertAndImportBtn.disabled = false;
+    createState.recent = [];
   }
 }
 
-// Helper function for save file dialog
+function saveRecentScripts() {
+  try {
+    localStorage.setItem(RECENT_KMS_KEY, JSON.stringify(createState.recent));
+  } catch (error) {
+    console.error('Failed to save recent scripts:', error);
+  }
+}
+
+function recentEntry(path) {
+  return createState.recent.find(entry => entry.path === path);
+}
+
+function rememberScript(path, changes) {
+  const existing = recentEntry(path) || { path };
+  const entry = { ...existing, ...changes, time: Date.now() };
+  createState.recent = [entry, ...createState.recent.filter(e => e.path !== path)].slice(0, RECENT_KMS_MAX);
+  saveRecentScripts();
+  renderRecentScripts();
+}
+
+function relativeTime(ms) {
+  const seconds = Math.round((Date.now() - ms) / 1000);
+  if (seconds < 60) return 'just now';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+function renderRecentScripts() {
+  const section = document.getElementById('create-recent-section');
+  const list = document.getElementById('create-recent-list');
+  if (!section || !list) return;
+  const others = createState.recent.filter(e => e.path !== createState.path);
+  section.hidden = others.length === 0;
+  list.innerHTML = others.map(entry => {
+    const icon = entry.status === 'error' ? ICON_ERR : ICON_OK;
+    const folder = entry.path.slice(0, entry.path.length - fileName(entry.path).length);
+    return `
+      <button class="create-recent-row" data-path="${escapeHtml(entry.path)}">
+        <span class="create-recent-icon ${entry.status === 'error' ? 'error' : 'ok'}">${icon}</span>
+        <span class="create-recent-name">${escapeHtml(fileName(entry.path))}</span>
+        <span class="create-recent-path">${escapeHtml(folder)}</span>
+        <span class="create-recent-time">${escapeHtml(relativeTime(entry.time))}</span>
+      </button>
+    `;
+  }).join('');
+  list.querySelectorAll('.create-recent-row').forEach(row => {
+    row.addEventListener('click', () => openKmsScript(row.dataset.path));
+  });
+}
+
+async function chooseKmsScript() {
+  const { open } = window.__TAURI__.dialog;
+  const selected = await open({
+    multiple: false,
+    filters: [{ name: 'KeyMagic Script', extensions: ['kms'] }],
+    title: 'Open KeyMagic Script',
+  });
+  if (selected) await openKmsScript(selected);
+}
+
+async function openKmsScript(path) {
+  createState.path = path;
+  createState.preview = null;
+  createState.mtime = 0;
+  document.getElementById('create-empty').hidden = true;
+  document.getElementById('create-workspace').hidden = false;
+  document.getElementById('create-file-name').textContent = fileName(path);
+  document.getElementById('create-file-path').textContent = path;
+  await compileCurrentScript();
+  startScriptWatch();
+}
+
+function closeKmsScript() {
+  createState.path = null;
+  createState.preview = null;
+  stopScriptWatch();
+  document.getElementById('create-empty').hidden = false;
+  document.getElementById('create-workspace').hidden = true;
+  renderRecentScripts();
+}
+
+async function compileCurrentScript() {
+  const path = createState.path;
+  if (!path) return;
+  try {
+    createState.mtime = await invoke('file_modified_ms', { filePath: path });
+    createState.preview = await invoke('compile_kms_preview', { filePath: path });
+    createState.compiledAt = Date.now();
+    rememberScript(path, { status: createState.preview.ok ? 'ok' : 'error' });
+  } catch (error) {
+    // The file is gone or unreadable
+    createState.preview = { ok: false, error: { message: String(error), line: null, excerpt: [] } };
+    rememberScript(path, { status: 'error' });
+  }
+  renderCreateResults();
+}
+
+function startScriptWatch() {
+  stopScriptWatch();
+  createState.watchTimer = setInterval(async () => {
+    const page = document.getElementById('converter-page');
+    if (!createState.path || !page.classList.contains('active')) return;
+    try {
+      const mtime = await invoke('file_modified_ms', { filePath: createState.path });
+      if (mtime !== createState.mtime) {
+        await compileCurrentScript();
+      } else {
+        updateWatchBadge();
+      }
+    } catch (error) {
+      // File moved or deleted; show it on the next compile
+    }
+  }, 1500);
+}
+
+function stopScriptWatch() {
+  if (createState.watchTimer) clearInterval(createState.watchTimer);
+  createState.watchTimer = null;
+}
+
+function updateWatchBadge() {
+  const badge = document.getElementById('create-watch');
+  if (!badge || !createState.compiledAt) return;
+  badge.textContent = `Watching · compiled ${relativeTime(createState.compiledAt)}`;
+}
+
+function renderCreateResults() {
+  const preview = createState.preview;
+  const status = document.getElementById('create-status');
+  const diagnostic = document.getElementById('create-diagnostic');
+  const info = document.getElementById('create-info');
+  updateWatchBadge();
+
+  if (preview.ok) {
+    status.className = 'create-status ok';
+    status.innerHTML = `
+      ${ICON_OK}<span class="create-status-text">Compiled successfully</span>
+      <span class="create-status-stats">${preview.rules} rules · ${preview.variables} variables · ${preview.states} states</span>
+    `;
+    diagnostic.hidden = true;
+  } else {
+    const err = preview.error;
+    status.className = 'create-status error';
+    status.innerHTML = `${ICON_ERR}<span class="create-status-text">Couldn't compile</span>`;
+    diagnostic.hidden = false;
+    diagnostic.innerHTML = `
+      <div class="create-diag-message">
+        <span class="create-diag-tag">error</span>
+        <span class="create-diag-text">${escapeHtml(err.message)}</span>
+        ${err.line ? `<span class="create-diag-line">line ${err.line}</span>` : ''}
+      </div>
+      ${err.excerpt && err.excerpt.length ? `
+        <div class="create-code">
+          ${err.excerpt.map(([n, text]) => `
+            <div class="create-code-line${n === err.line ? ' highlight' : ''}">
+              <span class="create-code-no">${n}</span><span class="create-code-text">${escapeHtml(text)}</span>
+            </div>`).join('')}
+        </div>` : ''}
+    `;
+  }
+
+  renderCreateTryout(preview);
+  info.innerHTML = renderCreateInfo(preview);
+  document.getElementById('create-install-btn')?.addEventListener('click', installCurrentScript);
+  document.getElementById('create-save-btn')?.addEventListener('click', saveCurrentScriptAsKm2);
+}
+
+// Try it for the open script: types with the version just compiled, and
+// picks up each recompile. The field keeps its text across recompiles.
+function renderCreateTryout(preview) {
+  const wrap = document.getElementById('create-tryout');
+  if (!wrap) return;
+  wrap.hidden = !preview.ok;
+  if (!preview.ok) return;
+  const name = preview.name || fileName(createState.path).replace(/\.kms$/i, '');
+  const source = {
+    key: `kms:${createState.path}:${createState.compiledAt}`,
+    name,
+    hintId: 'create-tryout-hint',
+    start: () => invoke('tryout_start_kms', { filePath: createState.path }),
+  };
+  createState.tryoutSource = source;
+  const hint = document.getElementById('create-tryout-hint');
+  if (hint && !hint.classList.contains('warn')) {
+    hint.textContent = `Types with this script as last compiled. Nothing is installed.`;
+  }
+  // If the field has focus, restart on the next key with the new version.
+  const field = document.getElementById('create-tryout-field');
+  if (!field.dataset.ready) {
+    field.dataset.ready = '1';
+    setupTryoutField(field, {
+      get key() { return createState.tryoutSource.key; },
+      get name() { return createState.tryoutSource.name; },
+      idleHint: 'Types with this script as last compiled. Nothing is installed.',
+      hintId: 'create-tryout-hint',
+      start: () => createState.tryoutSource.start(),
+    });
+  }
+}
+
+// Scripts write hotkeys like "CTRL + SHIFT + Z"; show them as Ctrl+Shift+Z.
+function scriptHotkeyDisplay(hotkey) {
+  return formatHotkeyForDisplay(
+    hotkey.split('+')
+      .map(part => part.trim())
+      .filter(Boolean)
+      .map(part => part.length > 1 ? part[0].toUpperCase() + part.slice(1).toLowerCase() : part.toUpperCase())
+      .join('+')
+  );
+}
+
+function renderCreateInfo(preview) {
+  const disabled = preview.ok ? '' : 'disabled';
+  const name = preview.name || (createState.path ? fileName(createState.path).replace(/\.kms$/i, '') : '');
+  const icon = preview.icon_base64
+    ? `<div class="kb-icon"><img src="data:image/bmp;base64,${escapeHtml(preview.icon_base64)}" alt=""></div>`
+    : `<div class="kb-icon lettered" style="background:${colorForName(name || '?')}">${escapeHtml((Array.from(name)[0] || '?').toUpperCase())}</div>`;
+  const field = (label, value, mono) => `
+    <div class="create-field">
+      <span class="create-field-label">${label}</span>
+      <span class="create-field-value${mono ? ' mono' : ''}">${value ? escapeHtml(value) : '<span class="kb-muted">Not set</span>'}</span>
+    </div>`;
+  const options = preview.options;
+  const option = (label, on) => `
+    <div class="create-option${on ? ' on' : ''}">${on ? ICON_CHECK : '<span class="create-option-off">–</span>'}<span>${label}</span></div>`;
+  const installedId = recentEntry(createState.path)?.installedId;
+  const installed = installedId && keyboards.some(k => k.id === installedId);
+
+  return `
+    <div class="create-identity">
+      ${icon}
+      <div class="create-identity-text">
+        <div class="create-identity-name">${escapeHtml(name)}</div>
+        <div class="create-identity-desc">${escapeHtml(preview.description || '')}</div>
+      </div>
+    </div>
+    ${field('Font', preview.font)}
+    <div class="create-field">
+      <span class="create-field-label">Hotkey</span>
+      <span class="create-field-value">${preview.hotkey ? keycapsHtml(scriptHotkeyDisplay(preview.hotkey)) : '<span class="kb-muted">Not set</span>'}</span>
+    </div>
+    <div class="create-divider"></div>
+    <div class="create-options-title">Options</div>
+    ${options ? [
+      option('Track Caps Lock', options.track_caps),
+      option('Smart backspace', options.smart_backspace),
+      option('Eat unused keys', options.eat_unused_keys),
+      option('US layout based', options.us_layout_based),
+      option('Ctrl+Alt as AltGr', options.ctrl_alt_as_altgr),
+    ].join('') : '<p class="kb-muted">Fix the error to see the options.</p>'}
+    <div class="create-actions">
+      <button class="btn btn-primary" id="create-install-btn" ${disabled}>${installed ? 'Update and Try' : 'Install and Try'}</button>
+      <button class="btn btn-secondary" id="create-save-btn" ${disabled}>Save .km2…</button>
+    </div>
+  `;
+}
+
+async function installCurrentScript() {
+  const path = createState.path;
+  if (!path || !createState.preview?.ok) return;
+  const button = document.getElementById('create-install-btn');
+  button.disabled = true;
+  try {
+    const wasEmpty = keyboards.length === 0;
+    const replaceId = recentEntry(path)?.installedId || null;
+    const keyboard = await invoke('install_kms', { filePath: path, replaceId });
+    rememberScript(path, { installedId: keyboard.id });
+    if (wasEmpty) {
+      await invoke('set_active_keyboard', { keyboardId: keyboard.id });
+    }
+    await loadKeyboards();
+    await updateTrayMenu();
+    showSuccess(replaceId === keyboard.id ? `Updated ${keyboard.name}` : `Installed ${keyboard.name}`);
+
+    // Show it on the Keyboards page with Try it ready
+    switchPage('keyboards');
+    selectKeyboard(keyboard.id);
+    document.getElementById('tryout-field')?.focus();
+  } catch (error) {
+    console.error('Failed to install keyboard:', error);
+    showError('Failed to install: ' + error);
+    button.disabled = false;
+  }
+}
+
+async function saveCurrentScriptAsKm2() {
+  const path = createState.path;
+  if (!path) return;
+  const output = await saveFileDialog(fileName(path).replace(/\.kms$/i, '') + '.km2');
+  if (!output) return;
+  try {
+    await invoke('convert_kms_file', { inputPath: path, outputPath: output });
+    showSuccess(`Saved ${fileName(output)}`);
+  } catch (error) {
+    showError('Failed to save: ' + error);
+  }
+}
+
+async function createFromTemplate() {
+  const { save } = window.__TAURI__.dialog;
+  const path = await save({
+    defaultPath: 'my-keyboard.kms',
+    filters: [{ name: 'KeyMagic Script', extensions: ['kms'] }],
+  });
+  if (!path) return;
+  try {
+    await invoke('create_kms_template', { filePath: path });
+    await openKmsScript(path);
+    showSuccess(`Created ${fileName(path)}. Open it in your editor to start.`);
+  } catch (error) {
+    showError('Failed to create the script: ' + error);
+  }
+}
+
+async function initializeConverter() {
+  document.getElementById('create-choose-btn')?.addEventListener('click', chooseKmsScript);
+  document.getElementById('create-change-btn')?.addEventListener('click', chooseKmsScript);
+  document.getElementById('create-template-btn')?.addEventListener('click', createFromTemplate);
+  document.getElementById('create-guide-btn')?.addEventListener('click', () => {
+    invoke('plugin:opener|open_url', { url: KMS_GUIDE_URL }).catch(console.error);
+  });
+
+  loadRecentScripts();
+  renderRecentScripts();
+
+  // Dropping a .kms file anywhere in the window opens it here.
+  try {
+    const { getCurrentWebview } = window.__TAURI__.webview;
+    await getCurrentWebview().onDragDropEvent((event) => {
+      const drop = document.getElementById('create-drop');
+      if (event.payload.type === 'over' || event.payload.type === 'enter') {
+        drop?.classList.add('dragging');
+      } else if (event.payload.type === 'leave') {
+        drop?.classList.remove('dragging');
+      } else if (event.payload.type === 'drop') {
+        drop?.classList.remove('dragging');
+        const script = (event.payload.paths || []).find(p => /\.kms$/i.test(p));
+        if (script) {
+          switchPage('converter');
+          openKmsScript(script);
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Drag and drop unavailable:', error);
+  }
+}
+
 async function saveFileDialog(defaultFileName) {
   const { save } = window.__TAURI__.dialog;
   
@@ -2399,7 +2559,7 @@ async function openAppPickerWindow(mode) {
   try {
     const pickerWindow = new WebviewWindow(windowLabel, {
       url: `app-picker.html?mode=${mode}`,
-      title: 'Select Application',
+      title: 'Add an App',
       width: 480,
       height: 550,
       center: true,
@@ -2433,3 +2593,443 @@ async function openAppPickerWindow(mode) {
 }
 
 window.addEventListener('DOMContentLoaded', init);
+// ------------------------------------------------------------------
+// Layout view: shows what each key types for one keyboard
+// ------------------------------------------------------------------
+
+let layoutState = { keyboardId: null, data: null, layer: 'normal', selected: null };
+
+function renderLayoutKeyboard() {
+  const container = document.getElementById('layout-keyboard');
+  if (!container) return;
+  container.innerHTML = keyboardHtml(layoutState.data, {
+    os: platformInfo ? platformInfo.os : 'windows',
+    layer: layoutState.layer,
+    selected: layoutState.selected,
+  });
+  container.querySelectorAll('button.layout-key').forEach(key => {
+    key.addEventListener('click', () => {
+      layoutState.selected = key.dataset.code;
+      renderLayoutKeyboard();
+      renderLayoutDetails();
+    });
+  });
+}
+
+function renderLayoutDetails() {
+  const pane = document.getElementById('layout-details');
+  if (!pane) return;
+  const code = layoutState.selected;
+  const def = allKeys(platformInfo ? platformInfo.os : 'windows').find(k => k[0] === code);
+  if (!def) {
+    pane.innerHTML = '';
+    return;
+  }
+  const label = code === 'Space' ? 'Space' : def[1];
+  const normal = keyOutput(layoutState.data, code, 'normal') || '';
+  const shifted = keyOutput(layoutState.data, code, 'shift') || '';
+  const current = layoutState.layer === 'shift' ? shifted : normal;
+  const describe = (text) => text ? `${escapeHtml(displayOutput(text))} <span class="codepoint">${codepoints(text)}</span>` : '<span class="kb-muted">nothing</span>';
+
+  pane.innerHTML = `
+    <div class="layout-details-glyph">${escapeHtml(current.trim() ? current : '·')}</div>
+    <div class="layout-details-text">
+      <strong>${escapeHtml(label)} → ${describe(normal)}</strong>
+      <span>Shift+${escapeHtml(label)} → ${describe(shifted)}</span>
+    </div>
+  `;
+}
+
+function setLayoutLayer(layer) {
+  layoutState.layer = layer;
+  document.querySelectorAll('#layout-page .segmented-item').forEach(b => {
+    b.classList.toggle('active', b.dataset.layer === layer);
+  });
+  renderLayoutKeyboard();
+  renderLayoutDetails();
+}
+
+window.showLayoutView = async function(keyboardId) {
+  const keyboard = keyboards.find(k => k.id === keyboardId);
+  if (!keyboard) return;
+  try {
+    const data = await invoke('get_keyboard_layout', { keyboardId });
+    layoutState = { keyboardId, data, layer: 'normal', selected: null };
+    document.getElementById('layout-title').textContent = keyboard.name;
+    setLayoutLayer('normal');
+    switchPage('layout');
+  } catch (error) {
+    console.error('Failed to load keyboard layout:', error);
+    showError('Failed to load keyboard layout');
+  }
+};
+
+function setupLayoutView() {
+  document.getElementById('layout-back')?.addEventListener('click', () => switchPage('keyboards'));
+  document.getElementById('layout-print')?.addEventListener('click', () => {
+    const keyboard = keyboards.find(k => k.id === layoutState.keyboardId);
+    if (!keyboard || !layoutState.data) return;
+    printLayout({
+      name: keyboard.name,
+      description: keyboard.description,
+      data: layoutState.data,
+      os: platformInfo ? platformInfo.os : 'windows',
+    });
+  });
+  document.getElementById('layout-popout')?.addEventListener('click', () => {
+    if (layoutState.keyboardId) viewKeyboardLayout(layoutState.keyboardId);
+  });
+  document.querySelectorAll('#layout-page .segmented-item').forEach(b => {
+    b.addEventListener('click', () => setLayoutLayer(b.dataset.layer));
+  });
+
+  // While the view is open, holding Shift shows the Shift layer and the
+  // physical key being pressed is outlined.
+  const isOpen = () => document.getElementById('layout-page')?.classList.contains('active');
+  let layerBeforeShift = null;
+  document.addEventListener('keydown', (e) => {
+    if (!isOpen()) return;
+    if (e.key === 'Shift' && layerBeforeShift === null) {
+      layerBeforeShift = layoutState.layer;
+      setLayoutLayer('shift');
+    }
+    document.querySelector(`#layout-keyboard [data-code="${CSS.escape(e.code)}"]`)?.classList.add('pressed');
+  });
+  document.addEventListener('keyup', (e) => {
+    if (!isOpen()) return;
+    if (e.key === 'Shift' && layerBeforeShift !== null) {
+      setLayoutLayer(layerBeforeShift);
+      layerBeforeShift = null;
+    }
+    document.querySelector(`#layout-keyboard [data-code="${CSS.escape(e.code)}"]`)?.classList.remove('pressed');
+  });
+}
+
+
+// ------------------------------------------------------------------
+// Try it: types through a private engine in the Rust side, so a keyboard
+// can be tested without switching the system input method.
+// ------------------------------------------------------------------
+
+// A source says what Try it types with: { key, name, hintId, start() }.
+// The engine restarts whenever the key changes (another keyboard, or the
+// script was recompiled).
+const tryout = { sourceKey: null, queue: Promise.resolve() };
+
+async function ensureTryout(source) {
+  if (tryout.sourceKey !== source.key) {
+    await source.start();
+    tryout.sourceKey = source.key;
+  }
+}
+
+function keyboardTryoutSource(keyboard) {
+  return {
+    key: 'keyboard:' + keyboard.id,
+    name: keyboard.name,
+    hintId: 'tryout-hint',
+    start: () => invoke('tryout_start', { keyboardId: keyboard.id }),
+  };
+}
+
+function resetTryout() {
+  if (tryout.sourceKey) {
+    tryout.queue = tryout.queue.then(() => invoke('tryout_reset')).catch(console.error);
+  }
+}
+
+// Delete `count` characters (code points) before the caret, then insert text.
+function applyTryoutEdit(field, count, text) {
+  let start = field.selectionStart;
+  let end = field.selectionEnd;
+  if (start === end && count > 0) {
+    const before = Array.from(field.value.slice(0, start));
+    const removed = before.splice(Math.max(0, before.length - count)).join('');
+    start -= removed.length;
+  }
+  field.setRangeText(text, start, end, 'end');
+}
+
+function defaultTryoutEdit(field, key) {
+  const { selectionStart: start, selectionEnd: end } = field;
+  if (key.key === 'Backspace') {
+    if (start !== end) field.setRangeText('', start, end, 'end');
+    else applyTryoutEdit(field, 1, '');
+  } else if (key.key === 'Delete') {
+    if (start !== end) {
+      field.setRangeText('', start, end, 'end');
+    } else {
+      const next = Array.from(field.value.slice(start))[0] || '';
+      field.setRangeText('', start, start + next.length, 'end');
+    }
+  } else if (key.key === 'Enter') {
+    field.setRangeText('\n', start, end, 'end');
+  } else if (key.key.length > 0 && Array.from(key.key).length === 1) {
+    field.setRangeText(key.key, start, end, 'end');
+  }
+}
+
+function setTryoutWarning(source, warn) {
+  const hint = document.getElementById(source.hintId);
+  if (!hint) return;
+  hint.classList.toggle('warn', warn);
+  hint.textContent = warn
+    ? 'Your system input method is handling these keys. Switch it to English (ABC / US) to try this keyboard here.'
+    : (source.idleHint || `Types with ${source.name} here without switching your system input.`);
+}
+
+// Some virtual and remote keyboards send keys without a scan code, which
+// leaves KeyboardEvent.code empty. Recover the physical key from keyCode.
+const KEYCODE_TO_CODE = {
+  8: 'Backspace', 9: 'Tab', 13: 'Enter', 27: 'Escape', 32: 'Space', 46: 'Delete',
+  186: 'Semicolon', 187: 'Equal', 188: 'Comma', 189: 'Minus', 190: 'Period', 191: 'Slash',
+  192: 'Backquote', 219: 'BracketLeft', 220: 'Backslash', 221: 'BracketRight', 222: 'Quote',
+};
+
+function physicalCode(e) {
+  if (e.code) return e.code;
+  if (e.keyCode >= 65 && e.keyCode <= 90) return 'Key' + String.fromCharCode(e.keyCode);
+  if (e.keyCode >= 48 && e.keyCode <= 57) return 'Digit' + String.fromCharCode(e.keyCode);
+  return KEYCODE_TO_CODE[e.keyCode] || '';
+}
+
+function setupTryoutField(field, source) {
+  const passThrough = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Fn', 'OS']);
+  const navigation = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
+  field.addEventListener('focus', () => {
+    tryout.queue = tryout.queue.then(() => ensureTryout(source)).catch(error => {
+      console.error('Failed to start Try it:', error);
+      showError('Could not load this keyboard for Try it');
+    });
+  });
+
+  field.addEventListener('keydown', (e) => {
+    // Another input method (possibly KeyMagic itself) already took the key.
+    if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+      setTryoutWarning(source, true);
+      return;
+    }
+    if (passThrough.has(e.key)) return;
+
+    // Moving the caret or using shortcuts breaks the engine's context.
+    if (navigation.has(e.key) || e.metaKey || (e.ctrlKey && /^[acvxyz]$/i.test(e.key))) {
+      resetTryout();
+      return;
+    }
+
+    e.preventDefault();
+    setTryoutWarning(source, false);
+    const key = {
+      key: e.key,
+      code: physicalCode(e),
+      shift: e.shiftKey,
+      ctrl: e.ctrlKey,
+      alt: e.altKey,
+      capsLock: e.getModifierState('CapsLock'),
+    };
+    tryout.queue = tryout.queue.then(async () => {
+      await ensureTryout(source);
+      const result = await invoke('tryout_key', {
+        code: key.code, shift: key.shift, ctrl: key.ctrl, alt: key.alt, capsLock: key.capsLock,
+      });
+      if (result.processed) {
+        applyTryoutEdit(field, result.delete_count, result.insert);
+      } else {
+        defaultTryoutEdit(field, key);
+      }
+    }).catch(error => console.error('Try it key failed:', error));
+  });
+
+  // Clicking, pasting or cutting moves the caret or changes text the engine
+  // doesn't know about.
+  field.addEventListener('mousedown', resetTryout);
+  field.addEventListener('paste', resetTryout);
+  field.addEventListener('cut', resetTryout);
+}
+
+// ------------------------------------------------------------------
+// Setup guide: how to turn KeyMagic on as an input method, per platform
+// ------------------------------------------------------------------
+
+const SETUP_DISMISSED_KEY = 'setup_guide_dismissed';
+
+function guideStep(n, title, body) {
+  return `
+    <li class="guide-step">
+      <span class="guide-step-no">${n}</span>
+      <div class="guide-step-text"><strong>${title}</strong><p>${body}</p></div>
+    </li>`;
+}
+
+async function setupGuideContent() {
+  const os = platformInfo ? platformInfo.os : 'windows';
+  // Keys of one shortcut stay on one line.
+  const kbd = (...keys) => `<span class="guide-keys">${keys.map(k => `<span class="keycap">${k}</span>`).join(' ')}</span>`;
+  const chooseKeyboard = guideStep(3, 'Choose a keyboard',
+    'KeyMagic types with the keyboard marked <em>In use</em> on the Keyboards page. Switch from there, with a keyboard\'s hotkey, or from KeyMagic\'s menu.');
+
+  if (os === 'macos') {
+    let status = '';
+    try {
+      const imk = await invoke('check_imk_status');
+      status = imk.enabled_in_system
+        ? '<p class="guide-status ok">KeyMagic is already in your input sources.</p>'
+        : '<p class="guide-status warn">KeyMagic isn\'t in your input sources yet.</p>';
+    } catch (error) { /* leave the status out */ }
+    return {
+      status,
+      steps: guideStep(1, 'Add KeyMagic to your input sources',
+          'Open System Settings › Keyboard, and under Text Input click <em>Edit…</em>. Click <strong>+</strong>, search for “KeyMagic”, select it and click <em>Add</em>.')
+        + guideStep(2, 'Switch to KeyMagic',
+          `Click the input menu in the menu bar and choose <em>KeyMagic3</em>, or press ${kbd('⌃', 'Space')} (or the ${kbd('🌐')} key) to move between input sources.`)
+        + chooseKeyboard,
+      action: '<button class="btn btn-secondary" onclick="hideModal(); openInputSourcesSettings();">Open Keyboard Settings</button>',
+    };
+  }
+
+  if (os === 'linux') {
+    return {
+      status: '',
+      steps: guideStep(1, 'Add KeyMagic as an input source',
+          'In Settings › Keyboard › Input Sources, click <strong>+ Add Input Source</strong>, then ⋮ › <em>Other</em>. Search for “KeyMagic”, pick <em>Other (KeyMagic 3)</em> and click <em>Add</em>. If it isn\'t listed, restart IBus from Settings here, or log out and back in.')
+        + guideStep(2, 'Switch to KeyMagic',
+          `Press ${kbd('Super', 'Space')}, or click the input indicator in the top bar and choose <em>Other (KeyMagic 3)</em>.`)
+        + chooseKeyboard,
+      action: '<button class="btn btn-secondary" onclick="hideModal(); openLinuxKeyboardSettings();">Open Keyboard Settings</button>',
+    };
+  }
+
+  // Windows
+  let languages = '';
+  if (platformInfo && platformInfo.features && platformInfo.features.language_profiles) {
+    try {
+      const codes = await invoke('get_enabled_languages');
+      const all = await invoke('get_supported_languages');
+      const names = all.filter(([code]) => codes.includes(code)).map(([, name]) => name);
+      if (names.length) languages = ` It's listed under ${escapeHtml(names.join(', '))}.`;
+    } catch (error) { /* leave the list out */ }
+  }
+  return {
+    status: '',
+    steps: guideStep(1, 'KeyMagic is already added',
+        `The installer adds KeyMagic to Windows' input methods.${languages} To list it under other languages, use Languages in KeyMagic's Settings.`)
+      + guideStep(2, 'Switch to KeyMagic',
+        `Press ${kbd('Win', 'Space')}, or click the language indicator on the taskbar, and choose <em>KeyMagic 3</em>. The KeyMagic icon then appears in the system tray.`)
+      + chooseKeyboard,
+    action: '<button class="btn btn-secondary" onclick="hideModal(); openWindowsInputSettings();">Open Windows Input Settings</button>',
+  };
+}
+
+window.showSetupGuide = async function() {
+  const guide = await setupGuideContent();
+  modal.classList.add('modal-guide');
+  showModal(
+    'Type with KeyMagic',
+    `${guide.status}${guideIllustration(platformInfo ? platformInfo.os : 'windows')}<ol class="guide-steps">${guide.steps}</ol>`,
+    `${guide.action}<button class="btn btn-primary" onclick="hideModal()">Done</button>`
+  );
+};
+
+// A banner on the Keyboards page: on macOS while KeyMagic isn't an input
+// source, elsewhere until dismissed.
+async function updateSetupBanner() {
+  const banner = document.getElementById('setup-banner');
+  if (!banner || !platformInfo) return;
+  let show = false;
+  if (platformInfo.os === 'macos') {
+    try {
+      const imk = await invoke('check_imk_status');
+      show = imk.installed && !imk.enabled_in_system;
+    } catch (error) {
+      show = false;
+    }
+  } else {
+    show = localStorage.getItem(SETUP_DISMISSED_KEY) !== 'true';
+  }
+  banner.hidden = !show;
+}
+
+window.dismissSetupBanner = function() {
+  localStorage.setItem(SETUP_DISMISSED_KEY, 'true');
+  document.getElementById('setup-banner').hidden = true;
+};
+
+// Drawn illustrations for the setup guide: grey placeholders stand in for the
+// rest of the system UI, and only the parts to look for are drawn and
+// highlighted. They follow the light/dark theme and don't go stale like
+// screenshots.
+function guideIllustration(os) {
+  const ph = (w, cls = '') => `<span class="ill-ph ${cls}" style="width:${w}px"></span>`;
+  const logo = '<img class="ill-logo" src="assets/keymagic-logo.png" alt="">';
+  const icon = (paths, cls = '') => `<svg class="ill-sys ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+  const wifi = icon('<path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/>');
+  const volume = icon('<path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>');
+  const battery = icon('<rect x="2" y="7" width="17" height="10" rx="2"/><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"/><path d="M22 11v2"/>');
+  const search = icon('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>');
+  const bluetooth = icon('<path d="m7 7 10 10-5 5V2l5 5L7 17"/>');
+  const power = icon('<path d="M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0"/>');
+  const grid = '<span class="ill-start" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+
+  if (os === 'macos') {
+    return `
+      <figure class="ill ill-macos" aria-label="The input menu in the macOS menu bar, with KeyMagic3 in it">
+        <div class="ill-menubar">
+          <span class="ill-appname">Finder</span>
+          <span class="ill-menu-word">File</span><span class="ill-menu-word">Edit</span><span class="ill-menu-word">View</span>
+          <span class="ill-spacer"></span>
+          ${bluetooth}${wifi}
+          <span class="ill-input-icon ill-focus">A</span>
+          ${battery}${search}
+          <span class="ill-clock">Tue 9:41 AM</span>
+        </div>
+        <div class="ill-menu ill-menu-macos">
+          <div class="ill-menu-item"><span class="ill-check">✓</span><span class="ill-input-icon small">A</span><span>ABC</span></div>
+          <div class="ill-menu-item ill-focus">${logo}<span>KeyMagic3</span></div>
+          <div class="ill-menu-sep"></div>
+          <div class="ill-menu-item ill-muted">${ph(14, 'icon')}<span>Show Emoji &amp; Symbols</span></div>
+          <div class="ill-menu-item ill-muted">${ph(14, 'icon')}<span>Show Keyboard Viewer</span></div>
+        </div>
+      </figure>`;
+  }
+
+  if (os === 'linux') {
+    return `
+      <figure class="ill ill-linux" aria-label="The input menu in the GNOME top bar, with Other (KeyMagic 3) in it">
+        <div class="ill-topbar">
+          <span class="ill-activities">Activities</span>
+          <span class="ill-spacer"></span>
+          <span class="ill-clock">Dec 2  09:41</span>
+          <span class="ill-spacer"></span>
+          <span class="ill-input-text ill-pill ill-focus">en</span>
+          ${wifi}${volume}${battery}
+        </div>
+        <div class="ill-menu ill-menu-linux">
+          <div class="ill-menu-item"><span class="ill-check">•</span><span>English (US)</span><span class="ill-trail">en</span></div>
+          <div class="ill-menu-item ill-focus"><span class="ill-check"></span><span>Other (KeyMagic 3)</span><span class="ill-trail">${ph(14, 'icon')}</span></div>
+          <div class="ill-menu-sep"></div>
+          <div class="ill-menu-item ill-muted"><span class="ill-check"></span><span>Show Keyboard Layout</span></div>
+        </div>
+      </figure>`;
+  }
+
+  return `
+    <figure class="ill ill-windows" aria-label="The Windows input flyout above the taskbar, with KeyMagic 3 in it">
+      <div class="ill-flyout">
+        <div class="ill-flyout-title">Keyboard layout <span class="keycap">Win</span> <span class="keycap">Space</span></div>
+        <div class="ill-menu-item"><span class="ill-lang">ENG</span><span class="ill-two"><span>English (United States)</span><span class="ill-sub">US</span></span></div>
+        <div class="ill-menu-item ill-focus"><span class="ill-lang">ENG</span><span class="ill-two"><span>English (United States)</span><span class="ill-sub">KeyMagic 3</span></span></div>
+      </div>
+      <div class="ill-taskbar">
+        <span class="ill-spacer"></span>
+        ${grid}
+        <span class="ill-searchbox">${search}<span>Search</span></span>
+        ${ph(18, 'icon')}${ph(18, 'icon')}${ph(18, 'icon')}
+        <span class="ill-spacer"></span>
+        ${logo.replace('ill-logo', 'ill-logo ill-tray')}
+        <span class="ill-input-text ill-focus">ENG</span>
+        ${wifi}${volume}${battery}
+        <span class="ill-clock ill-clock-two"><span>9:41 AM</span><span>12/2/2026</span></span>
+      </div>
+    </figure>`;
+}

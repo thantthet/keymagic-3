@@ -2,7 +2,7 @@ Name:           keymagic3
 Version:        @VERSION@
 Release:        @RELEASE@%{?dist}
 Summary:        KeyMagic 3 - Smart keyboard input method
-License:        GPL-3.0
+License:        GPL-2.0
 URL:            https://github.com/thantthet/keymagic-3
 BuildArch:      @ARCH@
 

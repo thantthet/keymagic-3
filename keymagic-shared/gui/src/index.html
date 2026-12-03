@@ -8,400 +8,397 @@
   </head>
 
   <body>
+    <!-- macOS: an invisible strip along the top to drag the window by -->
+    <div class="mac-drag-strip" data-tauri-drag-region></div>
+
+    <!-- Windows title bar (hidden on macOS and Linux) -->
+    <header class="titlebar" data-tauri-drag-region>
+      <img src="assets/keymagic-logo.png" alt="" class="titlebar-icon" data-tauri-drag-region>
+      <span class="titlebar-title" data-tauri-drag-region>KeyMagic</span>
+      <button class="titlebar-button" id="titlebar-minimize" aria-label="Minimize">
+        <svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+      <button class="titlebar-button" id="titlebar-maximize" aria-label="Maximize">
+        <svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+      <button class="titlebar-button close" id="titlebar-close" aria-label="Close">
+        <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+    </header>
+
     <div class="app-container">
       <!-- Sidebar Navigation -->
       <nav class="sidebar">
-        <div class="sidebar-header">
-          <img src="assets/keymagic-logo.png" alt="KeyMagic" class="sidebar-logo">
-          <h2>KeyMagic</h2>
-        </div>
-        
+        <div class="sidebar-top" data-tauri-drag-region></div>
+
         <ul class="nav-list">
           <li class="nav-item active" data-page="keyboards">
-            <svg class="nav-icon" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M2 4.5C2 3.12 3.12 2 4.5 2h11C16.88 2 18 3.12 18 4.5v7C18 12.88 16.88 14 15.5 14h-11C3.12 14 2 12.88 2 11.5v-7zM4.5 3C3.67 3 3 3.67 3 4.5v7c0 .83.67 1.5 1.5 1.5h11c.83 0 1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5h-11z"/>
-              <path d="M5 16.5c0-.28.22-.5.5-.5h9c.28 0 .5.22.5.5s-.22.5-.5.5h-9a.5.5 0 01-.5-.5z"/>
-              <path d="M5 6h2v2H5V6zm3 0h2v2H8V6zm3 0h2v2h-2V6zm3 0h2v2h-2V6zM5 9h2v2H5V9zm3 0h2v2H8V9zm3 0h2v2h-2V9zm3 0h2v2h-2V9z"/>
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>
             </svg>
             <span>Keyboards</span>
           </li>
           <li class="nav-item" data-page="settings">
-            <svg class="nav-icon" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z"/>
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>
             </svg>
             <span>Settings</span>
           </li>
           <li class="nav-item" data-page="about">
-            <svg class="nav-icon" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M10 2a8 8 0 100 16 8 8 0 000-16zM9 7a1 1 0 012 0v4a1 1 0 11-2 0V7zm1 8a1 1 0 100-2 1 1 0 000 2z"/>
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>
             </svg>
             <span>About</span>
           </li>
         </ul>
-        
+
         <div class="sidebar-section">
-          <div class="sidebar-section-header">Developer Tools</div>
+          <div class="sidebar-section-header">Developer</div>
           <ul class="nav-list nav-list-developer">
             <li class="nav-item" data-page="converter">
-              <svg class="nav-icon" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M8 5a1 1 0 100 2h5.586l-1.293 1.293a1 1 0 001.414 1.414l3-3a1 1 0 000-1.414l-3-3a1 1 0 10-1.414 1.414L13.586 5H8zm4 10a1 1 0 100-2H6.414l1.293-1.293a1 1 0 10-1.414-1.414l-3 3a1 1 0 000 1.414l3 3a1 1 0 001.414-1.414L6.414 15H12z"/>
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 12.5 8 15l2 2.5M14 12.5l2 2.5-2 2.5"/>
               </svg>
               <span>Create Keyboard</span>
             </li>
           </ul>
         </div>
-        
       </nav>
-      
+
       <!-- Main Content Area -->
       <main class="main-content">
         <!-- Keyboards Page -->
         <div class="page active" id="keyboards-page">
-          <div class="page-header">
-            <h1>Installed Keyboards</h1>
-            <div class="header-actions">
-              <button class="btn btn-primary" id="add-keyboard-btn">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                  <path d="M8 2a.5.5 0 01.5.5v5h5a.5.5 0 010 1h-5v5a.5.5 0 01-1 0v-5h-5a.5.5 0 010-1h5v-5A.5.5 0 018 2z"/>
-                </svg>
-                Add Keyboard
+          <section class="kb-list-col">
+            <div class="kb-list-header" data-tauri-drag-region>
+              <div data-tauri-drag-region>
+                <h1 data-tauri-drag-region>Keyboards</h1>
+                <p class="kb-count" id="keyboard-count" data-tauri-drag-region></p>
+              </div>
+              <div class="kb-list-actions">
+              <button class="btn-icon" onclick="showSetupGuide()" title="How to type with KeyMagic" aria-label="How to type with KeyMagic">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></svg>
+              </button>
+              <button class="btn btn-primary btn-sm" id="add-keyboard-btn">
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2z"/></svg>
+                Add
+              </button>
+              </div>
+            </div>
+            <div class="setup-banner" id="setup-banner" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+              <div class="setup-banner-text">
+                <strong>Turn on KeyMagic to type</strong>
+                <span>Add it as an input method in your system, then switch to it.</span>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="showSetupGuide()">Show Me How</button>
+              <button class="setup-banner-close" onclick="dismissSetupBanner()" aria-label="Dismiss" title="Dismiss">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
               </button>
             </div>
-          </div>
-          
-          <div class="keyboard-list" id="keyboard-list">
-            <!-- Keyboard cards will be inserted here -->
-          </div>
+            <div class="keyboard-list" id="keyboard-list" role="list"></div>
+          </section>
+          <section class="kb-detail" id="keyboard-detail" aria-live="polite"></section>
         </div>
-        
+
+        <!-- Layout view: one keyboard's layout, full width -->
+        <div class="page" id="layout-page">
+          <div class="layout-top" data-tauri-drag-region>
+            <button class="kb-link layout-back" id="layout-back">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+              Keyboards
+            </button>
+          </div>
+          <div class="layout-header">
+            <h1 id="layout-title"></h1>
+            <div class="segmented" role="group" aria-label="Layer">
+              <button class="segmented-item active" data-layer="normal">Normal</button>
+              <button class="segmented-item" data-layer="shift">Shift</button>
+            </div>
+            <button class="btn btn-secondary" id="layout-print" title="Print the layout or save it as a PDF">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              Print…
+            </button>
+            <button class="btn btn-secondary" id="layout-popout">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+              Pop out
+            </button>
+          </div>
+          <div class="layout-scroll">
+            <div class="layout-keyboard" id="layout-keyboard"></div>
+          </div>
+          <div class="layout-legend">
+            <span><i class="legend-swatch mapped"></i>Changed by this keyboard</span>
+            <span><i class="legend-swatch"></i>Types as usual</span>
+            <span class="layout-legend-hint">Hold Shift to see the Shift layer. Click a key for details.</span>
+          </div>
+          <div class="layout-details" id="layout-details" aria-live="polite"></div>
+        </div>
+
         <!-- Settings Page -->
         <div class="page" id="settings-page">
-          <div class="page-header">
-            <h1>Settings</h1>
+          <div class="page-header" data-tauri-drag-region>
+            <h1 data-tauri-drag-region>Settings</h1>
           </div>
-          
-          <!-- Settings Tabs -->
-          <div class="settings-tabs">
-            <button class="settings-tab active" data-tab="general">General</button>
-            <button class="settings-tab" data-tab="input-method">Input Method</button>
-            <button class="settings-tab" data-tab="advanced">Advanced</button>
-          </div>
-          
-          <div class="settings-content">
-            <!-- General Tab -->
-            <div class="settings-tab-panel active" data-panel="general">
-              <section class="settings-section">
-                <h2>Updates</h2>
-                <div class="setting-item">
-                  <div class="update-settings">
-                    <div class="update-card">
-                      <div class="update-card-content">
-                        <div class="update-version-info">
-                          <h3>KeyMagic 3</h3>
-                          <p class="current-version">Version <span id="current-version">Loading...</span></p>
-                        </div>
-                        <button class="btn btn-primary" onclick="checkForUpdates()">Check for Updates</button>
-                      </div>
-                      <div class="update-status-container" id="update-status-container" style="display: none;">
-                        <div class="update-status" id="update-status"></div>
-                      </div>
-                    </div>
-                  </div>
+
+          <!-- General -->
+          <section class="settings-group">
+            <h2>General</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">KeyMagic <span id="current-version"></span></div>
+                  <div class="settings-row-sub" id="update-status">Check whether a newer version is available</div>
                 </div>
-              </section>
+                <button class="btn btn-secondary" id="check-updates-btn" onclick="checkForUpdates()">Check for Updates</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Keyboards folder</div>
+                  <div class="settings-row-sub settings-path" id="keyboards-folder-path"></div>
+                </div>
+                <button class="btn btn-secondary" id="open-folder-btn" onclick="openKeyboardsFolder()">Open Folder</button>
+              </div>
             </div>
-            
-            <!-- Input Method Tab -->
-            <div class="settings-tab-panel" data-panel="input-method">
-              <section class="settings-section">
-                <h2>KeyMagic Language Settings</h2>
-              <div class="setting-item">
-                <div class="language-settings">
-                  <p class="setting-description" id="language-settings-description">Manage which languages KeyMagic appears under in Windows language settings.</p>
-                  
-                  <div class="language-selector-container">
-                    <div class="language-search-section">
-                      <input type="text" 
-                             id="language-search" 
-                             class="language-search-input" 
-                             placeholder="Search languages (e.g., English, Myanmar, 中文)..."
-                             autocomplete="off">
-                      <div id="language-search-results" class="language-search-results hidden">
-                        <!-- Search results will be inserted here -->
-                      </div>
-                    </div>
-                    
-                    <div class="enabled-languages-section">
-                      <h3>Enabled Languages</h3>
-                      <div id="enabled-languages-list" class="enabled-languages-list">
-                        <!-- Enabled languages will be listed here -->
-                      </div>
-                      <div id="language-changes-actions" class="language-changes-actions hidden">
-                        <p class="pending-changes-hint">You have pending changes. Click Apply to save them.</p>
-                        <button class="btn btn-primary" onclick="applyLanguageChanges()">Apply Changes</button>
-                        <button class="btn btn-secondary" onclick="cancelLanguageChanges()">Cancel</button>
-                      </div>
-                      <p class="setting-hint">KeyMagic will be available as an input method for these languages. Changes may require administrator privileges.</p>
-                    </div>
-                  </div>
-                  
-                  <div class="info-box collapsible-section collapsed" style="margin-top: 20px;">
-                    <div class="collapsible-header" onclick="toggleCollapsible(this)">
-                      <svg class="collapse-icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                        <path d="M4.646 5.646a.5.5 0 01.708 0L8 8.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z"/>
-                      </svg>
-                      <strong>
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="margin-right: 4px;">
-                          <path d="M8 0a8 8 0 100 16A8 8 0 008 0zM7 4h2v5H7V4zm0 6h2v2H7v-2z"/>
-                        </svg>
-                        How to activate KeyMagic
-                      </strong>
-                    </div>
-                    <div class="collapsible-content">
-                      <p>KeyMagic appears as a keyboard option in your Windows keyboard layouts list. To activate or deactivate KeyMagic, simply switch between input methods using the system tray menu or the 
-                        <span style="display: inline-flex; align-items: center; gap: 2px; font-family: monospace; background-color: rgba(0,0,0,0.05); padding: 2px 6px; border-radius: 3px;">
-                          <img src="assets/windows-logo.svg" width="14" height="14" style="display: inline-block; vertical-align: middle;">
-                          +Spacebar
-                        </span> 
-                        keyboard shortcut.</p>
-                      <div class="screenshot-container">
-                        <img src="assets/keymagic-in-system-tray.png" alt="KeyMagic in Windows system tray" class="help-screenshot">
-                      </div>
-                      <button class="btn btn-secondary" onclick="openWindowsInputSettings()">Open Windows Settings</button>
-                      <p>To switch between different KeyMagic keyboards, use KeyMagic tray menu or keyboard-specific hotkeys configured in the <a href="#" onclick="switchPage('keyboards'); return false;">Keyboards page</a>.</p>
-                    </div>
-                  </div>
+          </section>
+
+          <!-- macOS: input method component -->
+          <section class="settings-group" data-os="macos">
+            <h2>Input Method</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">KeyMagic input method</div>
+                  <div class="settings-row-sub" id="imk-status-text">Checking…</div>
                 </div>
+                <span class="status-pill" id="imk-status-pill" hidden></span>
               </div>
-              </section>
-              
-              <section class="settings-section" id="ibus-settings-section" style="display: none;">
-                <h2>IBus Configuration</h2>
-                <div class="setting-item">
-                  <div class="ibus-settings">
-                    <p class="setting-description">View and manage KeyMagic's IBus input method configuration.</p>
-                    
-                    <div class="ibus-info-card">
-                      <div class="ibus-info-content">
-                        <div class="ibus-info-item">
-                          <label>Display Symbol:</label>
-                          <span id="ibus-symbol" class="ibus-value">Loading...</span>
-                        </div>
-                        <div class="ibus-info-item">
-                          <label>Configuration File:</label>
-                          <span class="ibus-value mono">/usr/share/ibus/component/keymagic3.xml</span>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    <div class="info-box collapsible-section collapsed" style="margin-top: 16px;">
-                      <div class="collapsible-header" onclick="toggleCollapsible(this)">
-                        <svg class="collapse-icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M4.646 5.646a.5.5 0 01.708 0L8 8.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z"/>
-                        </svg>
-                        <strong>How to change the symbol</strong>
-                      </div>
-                      <div class="collapsible-content">
-                        <p>To change the KeyMagic display symbol in IBus:</p>
-                        <ol>
-                          <li>Edit the configuration file with sudo:
-                            <div class="code-block">
-                              <pre><code>sudo nano /usr/share/ibus/component/keymagic3.xml</code></pre>
-                              <button class="copy-btn" onclick="copyCode(this)" title="Copy to clipboard">
-                                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                                  <path d="M10.5 1h-5.5c-.55 0-1 .45-1 1v9c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1zm-.5 9h-4v-7h4v7z"/>
-                                  <path d="M14 4h-1v8c0 1.1-.9 2-2 2h-5v1c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1z"/>
-                                </svg>
-                              </button>
-                            </div>
-                          </li>
-                          <li>Find the <code>&lt;symbol&gt;</code> tag and change its value</li>
-                          <li>Save the file and restart IBus:
-                            <div class="code-block">
-                              <pre><code>ibus restart</code></pre>
-                              <button class="copy-btn" onclick="copyCode(this)" title="Copy to clipboard">
-                                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                                  <path d="M10.5 1h-5.5c-.55 0-1 .45-1 1v9c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1zm-.5 9h-4v-7h4v7z"/>
-                                  <path d="M14 4h-1v8c0 1.1-.9 2-2 2h-5v1c0 .55.45 1 1 1h5.5c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1z"/>
-                                </svg>
-                              </button>
-                            </div>
-                          </li>
-                        </ol>
-                        <p><strong>Note:</strong> This requires administrator privileges and will affect all users on the system.</p>
-                      </div>
-                    </div>
-                  </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Input Sources</div>
+                  <div class="settings-row-sub">Add or remove KeyMagic from the macOS input menu</div>
                 </div>
-              </section>
-              
-              <section class="settings-section" id="imk-management-section" style="display: none;">
-                <h2>Input Method Management</h2>
-                <div class="setting-item">
-                  <div class="imk-management-settings">
-                    <p class="setting-description">Manage the KeyMagic Input Method Kit (IMK) component that enables typing in macOS applications.</p>
-                    
-                    <div class="imk-status-card">
-                      <div class="imk-status-content">
-                        <div class="imk-status-info">
-                          <h3>KeyMagic Input Method</h3>
-                          <p class="imk-status-text" id="imk-status-text">Checking status...</p>
-                        </div>
-                        <div class="imk-actions">
-                          <button class="btn btn-secondary" id="reinstall-imk-btn" onclick="reinstallIMK()" style="display: none;">
-                            Reinstall Input Method
-                          </button>
-                          <button class="btn btn-danger" id="uninstall-imk-btn" onclick="uninstallIMK()" style="display: none;">
-                            Uninstall Input Method
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    <div class="info-box" style="margin-top: 16px;">
-                      <p><strong>Note:</strong> The Input Method component is required for KeyMagic to work in macOS applications. You only need to uninstall it if you want to completely remove KeyMagic from your system. Uninstalling will disable KeyMagic typing functionality until it's reinstalled.</p>
-                    </div>
-                  </div>
+                <button class="btn btn-secondary" onclick="openInputSourcesSettings()">Open System Settings…</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label" id="reinstall-imk-label">Repair</div>
+                  <div class="settings-row-sub" id="reinstall-imk-sub">Reinstall the input method if typing stops working</div>
                 </div>
-              </section>
+                <button class="btn btn-secondary" id="reinstall-imk-btn" onclick="reinstallIMK()">Reinstall</button>
+              </div>
+              <div class="settings-row" id="uninstall-imk-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Uninstall input method</div>
+                  <div class="settings-row-sub">Removes KeyMagic from every app until you reinstall it</div>
+                </div>
+                <button class="btn btn-secondary danger-text" id="uninstall-imk-btn" onclick="uninstallIMK()">Uninstall…</button>
+              </div>
             </div>
-            
-            <!-- Advanced Tab -->
-            <div class="settings-tab-panel" data-panel="advanced">
-              <section class="settings-section" id="preview-window-section" style="display: none;">
-              <h2>Keyboard Preview</h2>
-              <div class="setting-item">
-                <div class="preview-window-settings">
-                  <p class="setting-description">Show a preview of the keyboard layout when hovering over the KeyMagic tray icon.</p>
-                  <div class="toggle-setting">
-                    <label class="toggle-switch">
-                      <input type="checkbox" id="preview-window-enabled" onchange="togglePreviewWindow()">
-                      <span class="toggle-slider"></span>
-                    </label>
-                    <label for="preview-window-enabled" class="toggle-label">Enable keyboard preview on hover</label>
-                  </div>
-                  <p class="setting-hint">When enabled, hovering over the KeyMagic icon in the system tray will show a visual preview of the active keyboard layout.</p>
+            <p class="settings-note">KeyMagic types through a macOS input method. Uninstall it only to remove KeyMagic completely.</p>
+          </section>
+
+          <!-- Windows: language profiles -->
+          <section class="settings-group" data-os="windows" data-feature="language_profiles">
+            <h2>Languages</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Show KeyMagic under these languages</div>
+                  <div class="settings-row-sub">KeyMagic appears in the Windows input switcher (Win+Space) for each one</div>
                 </div>
+                <button class="btn btn-secondary" id="add-language-btn">+ Add Language…</button>
               </div>
-            </section>
-            
-            <section class="settings-section" id="composition-mode-section">
-              <h2>Composition Mode</h2>
-              <div class="setting-item">
-                <div class="composition-mode-settings">
-                  <p class="setting-description">Configure which applications use composition mode (text appears with underline while typing) instead of direct mode.</p>
-                  <div class="process-list-container">
-                    <div class="process-list-header">
-                      <h3>Applications</h3>
-                      <button class="btn btn-secondary btn-sm" onclick="addHostToCompositionMode()">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M8 2a.5.5 0 01.5.5v5h5a.5.5 0 010 1h-5v5a.5.5 0 01-1 0v-5h-5a.5.5 0 010-1h5v-5A.5.5 0 018 2z"/>
-                        </svg>
-                        Add Application
-                      </button>
-                    </div>
-                    <div class="process-list" id="composition-mode-process-list">
-                      <!-- Process items will be inserted here -->
-                    </div>
-                    <p class="setting-hint">These applications will show text with an underline while typing. All other applications will use direct text input.</p>
-                  </div>
-                </div>
+              <div class="language-search-section" id="language-search-wrap" hidden>
+                <input type="text" id="language-search" class="language-search-input"
+                       placeholder="Search languages (e.g., English, Myanmar, 中文)…" autocomplete="off">
+                <div id="language-search-results" class="language-search-results hidden"></div>
               </div>
-            </section>
-            
-            <section class="settings-section" id="direct-mode-section" style="display: none;">
-              <h2>Direct Mode App Bundles</h2>
-              <div class="setting-item">
-                <div class="direct-mode-settings">
-                  <p class="setting-description">Configure which applications use direct mode (text appears immediately) instead of composition mode.</p>
-                  <div class="process-list-container">
-                    <div class="process-list-header">
-                      <h3>App Bundles</h3>
-                      <button class="btn btn-secondary btn-sm" onclick="addHostToDirectMode()">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M8 2a.5.5 0 01.5.5v5h5a.5.5 0 010 1h-5v5a.5.5 0 01-1 0v-5h-5a.5.5 0 010-1h5v-5A.5.5 0 018 2z"/>
-                        </svg>
-                        Add App Bundle
-                      </button>
-                    </div>
-                    <div class="process-list" id="direct-mode-process-list">
-                      <!-- Process items will be inserted here -->
-                    </div>
-                    <p class="setting-hint">These applications will use direct text input. All other applications will show text with an underline while typing.</p>
-                  </div>
-                </div>
+              <div class="language-chips" id="enabled-languages-list"></div>
+              <div class="language-changes-actions hidden" id="language-changes-actions">
+                <span>Changes aren't applied yet.</span>
+                <button class="btn btn-secondary btn-sm" onclick="cancelLanguageChanges()">Cancel</button>
+                <button class="btn btn-primary btn-sm" onclick="applyLanguageChanges()">Apply</button>
               </div>
-            </section>
             </div>
-          </div>
+            <p class="settings-note">Changing languages asks for administrator permission. <button class="kb-link inline" onclick="openWindowsInputSettings()">Open Windows input settings</button></p>
+          </section>
+
+          <!-- Linux: IBus -->
+          <section class="settings-group" data-os="linux">
+            <h2>IBus</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">KeyMagic engine</div>
+                  <div class="settings-row-sub" id="ibus-status-text">Checking…</div>
+                </div>
+                <span class="status-pill" id="ibus-status-pill" hidden></span>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Input Sources</div>
+                  <div class="settings-row-sub">Add KeyMagic as an input source in your desktop's keyboard settings</div>
+                </div>
+                <button class="btn btn-secondary" onclick="openLinuxKeyboardSettings()">Open Keyboard Settings</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Restart IBus</div>
+                  <div class="settings-row-sub">Reloads KeyMagic if typing stops working or after an update</div>
+                </div>
+                <button class="btn btn-secondary" id="restart-ibus-btn" onclick="restartIBus()">Restart</button>
+              </div>
+              <div class="settings-row settings-row-stacked">
+                <div class="settings-row-main">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">Indicator symbol</div>
+                    <div class="settings-row-sub">Shown in the top bar while KeyMagic is active</div>
+                  </div>
+                  <span class="ibus-symbol" id="ibus-symbol"></span>
+                </div>
+                <p class="settings-row-sub">The symbol is set for all users in the IBus component file. To change it, edit its &lt;symbol&gt; tag, then restart IBus:</p>
+                <div class="code-block">
+                  <pre><code>sudo nano /usr/share/ibus/component/keymagic3.xml</code></pre>
+                  <button class="copy-btn" onclick="copyCode(this)" title="Copy to clipboard" aria-label="Copy command">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="settings-note">KeyMagic types through IBus. Apps need IBus as their input method; GNOME uses it by default.</p>
+          </section>
+
+          <!-- Typing (macOS and Windows) -->
+          <section class="settings-group" data-os="macos windows" data-feature="composition_mode">
+            <h2>Typing</h2>
+            <div class="settings-card">
+              <div class="settings-row" data-os="windows">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Keyboard preview on tray hover</div>
+                  <div class="settings-row-sub">Shows the active keyboard's layout when you point at the tray icon</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="preview-window-enabled" onchange="togglePreviewWindow()" aria-label="Keyboard preview on tray hover">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Underline composing text in these apps</div>
+                </div>
+                <button class="btn btn-secondary" onclick="addHostToCompositionMode()">+ Add App…</button>
+              </div>
+              <div class="settings-app-list" id="composition-mode-process-list"></div>
+            </div>
+            <p class="settings-note">Other apps get text directly as you type. Apps in this list show the composing text underlined until it is finished, which some apps, such as terminals, need.</p>
+          </section>
         </div>
-        
-        <!-- Converter Page -->
+
+        <!-- Create Keyboard Page -->
         <div class="page" id="converter-page">
-          <div class="page-header">
-            <h1>Create KeyMagic Keyboard</h1>
+          <div class="page-header" data-tauri-drag-region>
+            <div class="create-titles" data-tauri-drag-region>
+              <h1 data-tauri-drag-region>Create Keyboard</h1>
+              <p class="page-sub">Compile a KeyMagic script (.kms) into a keyboard file (.km2).</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-secondary" id="create-template-btn">New from Template…</button>
+              <button class="btn btn-secondary" id="create-guide-btn">Format Guide</button>
+            </div>
           </div>
-          
-          <div class="converter-content">
-            <section class="converter-section">
-              <h2>Build from KeyMagic Script</h2>
-              <p class="converter-description">Convert KeyMagic Script (.kms) files to binary keyboard (.km2) format.</p>
-              
-              <div class="converter-form">
-                <div class="file-input-section">
-                  <label for="kms-file-input" class="file-input-label">
-                    <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-                      <path d="M9 2a1 1 0 00-1 1v5H3a1 1 0 100 2h5v5a1 1 0 102 0v-5h5a1 1 0 100-2h-5V3a1 1 0 00-1-1z"/>
-                    </svg>
-                    Choose KMS File
-                  </label>
-                  <input type="file" id="kms-file-input" accept=".kms" style="display: none;">
-                  <div id="selected-file-info" class="selected-file-info"></div>
-                </div>
-                
-                <div id="validation-result" class="validation-result" style="display: none;"></div>
-                
-                <div class="converter-actions">
-                  <button class="btn btn-primary" id="convert-btn" disabled>
-                    Convert to KM2
-                  </button>
-                  <button class="btn btn-secondary" id="convert-and-import-btn" disabled>
-                    Convert & Import
-                  </button>
-                </div>
-                
-                <div id="conversion-result" class="conversion-result" style="display: none;"></div>
-              </div>
-            </section>
-            
-            <section class="converter-section">
-              <h2>About KeyMagic Files</h2>
-              <div class="info-box">
-                <p><strong>KMS (KeyMagic Keyboard Layout Script)</strong> files are text-based keyboard layout definitions written in a human-readable scripting language. They use simple syntax to define how keystrokes are transformed into characters, making it easy to create and modify keyboard layouts for various languages and writing systems.</p>
-                <p><strong>KM2 (KeyMagic Keyboard Layout Binary)</strong> files are the compiled version of KMS scripts. The compiler validates syntax, optimizes rules for fast pattern matching, and packages everything—including icons and resources—into a single binary file that KeyMagic loads at runtime.</p>
-              </div>
-            </section>
+
+          <!-- Nothing open yet -->
+          <div id="create-empty">
+            <div class="create-drop" id="create-drop">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 12.5 8 15l2 2.5M14 12.5l2 2.5-2 2.5"/></svg>
+              <p class="create-drop-title">Open a KeyMagic script</p>
+              <p class="create-drop-sub">Drop a .kms file anywhere on this page, or choose one.</p>
+              <button class="btn btn-primary" id="create-choose-btn">Choose File…</button>
+            </div>
           </div>
+
+          <!-- A script is open -->
+          <div id="create-workspace" hidden>
+            <div class="create-filebar">
+              <span class="create-file-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 12.5 8 15l2 2.5M14 12.5l2 2.5-2 2.5"/></svg>
+              </span>
+              <div class="create-file-text">
+                <div class="create-file-name" id="create-file-name"></div>
+                <div class="create-file-path" id="create-file-path"></div>
+              </div>
+              <span class="create-watch" id="create-watch"></span>
+              <button class="btn btn-secondary" id="create-change-btn">Change…</button>
+            </div>
+
+            <div class="create-columns">
+              <div class="create-results">
+                <div class="create-status" id="create-status"></div>
+                <div class="create-diagnostic" id="create-diagnostic" hidden></div>
+                <div class="kb-tryout" id="create-tryout" hidden>
+                  <label class="kb-tryout-title" for="create-tryout-field">Try it</label>
+                  <textarea id="create-tryout-field" class="kb-tryout-field" rows="3" spellcheck="false"
+                    autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Type here to try this script"></textarea>
+                  <p class="kb-tryout-hint" id="create-tryout-hint"></p>
+                </div>
+                <p class="create-tip">Edit the script in any editor. KeyMagic recompiles it each time you save.</p>
+              </div>
+
+              <aside class="create-info" id="create-info"></aside>
+            </div>
+          </div>
+
+          <section class="create-recent" id="create-recent-section" hidden>
+            <h2>Recent Scripts</h2>
+            <div class="create-recent-list" id="create-recent-list"></div>
+          </section>
         </div>
-        
+
         <!-- About Page -->
         <div class="page" id="about-page">
-          <div class="page-header">
-            <h1>About KeyMagic</h1>
+          <div class="about-drag" data-tauri-drag-region></div>
+          <div class="about-hero">
+            <img class="about-icon" src="assets/keymagic-logo.png" alt="" width="96" height="96">
+            <h1>KeyMagic 3</h1>
+            <p class="about-tagline">Type in your own language with keyboard layouts you can make yourself.</p>
+            <p class="about-version"><span id="about-version">–</span><span id="about-platform"></span></p>
+            <button class="btn btn-secondary btn-sm" onclick="switchPage('settings'); checkForUpdates();">Check for Updates</button>
           </div>
-          
-          <div class="about-content">
-            <div class="about-logo">
-              <img src="assets/keymagic-logo.png" alt="KeyMagic Logo" width="128" height="128">
-            </div>
-            <h2>KeyMagic 3</h2>
-            <p>A powerful input method editor for typing in various languages.</p>
-            <p class="version-info">Version <span id="about-version">-</span> - Built with Rust and Tauri</p>
-            <div class="about-links">
-              <a href="https://keymagic.net" target="_blank">Website</a>
-              <a href="https://github.com/thantthet/keymagic-3" target="_blank">GitHub</a>
-            </div>
+
+          <div class="settings-card about-links">
+              <button class="about-link" onclick="showSetupGuide()">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">How to Type with KeyMagic</span><span class="about-link-sub">Turn it on as an input method and switch to it</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+              <a class="about-link" href="https://keymagic.net" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Website</span><span class="about-link-sub">keymagic.net · keyboards and help</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
+              <a class="about-link" href="https://github.com/thantthet/keymagic-3" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Source Code</span><span class="about-link-sub">github.com/thantthet/keymagic-3</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
+              <a class="about-link" href="https://github.com/thantthet/keymagic-3/issues" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Report a Problem</span><span class="about-link-sub">Open an issue on GitHub</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
+              <a class="about-link" href="https://github.com/thantthet/keymagic-3/blob/master/docs/KMS_FORMAT.md" target="_blank">
+                <span class="about-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
+                <span class="about-link-text"><span class="about-link-title">Keyboard Format Guide</span><span class="about-link-sub">How to write a KeyMagic script (.kms)</span></span>
+                <svg class="about-link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </a>
           </div>
+
+          <p class="about-legal">
+            Free and open source under the
+            <a href="https://github.com/thantthet/keymagic-3/blob/master/LICENSE" target="_blank">GNU General Public License v2</a>.
+            © KeyMagic Contributors.
+          </p>
         </div>
       </main>
     </div>

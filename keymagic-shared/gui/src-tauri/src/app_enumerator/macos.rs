@@ -89,15 +89,59 @@ unsafe fn nsstring_to_string(nsstring: id) -> String {
 unsafe fn get_app_icon_base64(app: id) -> Option<String> {
     // Get the app icon
     let icon: id = msg_send![app, icon];
+    image_to_png_base64(icon)
+}
+
+/// Look up installed apps by bundle identifier, whether or not they are
+/// running. Unknown identifiers come back with no icon and the identifier
+/// as their name.
+pub fn lookup_apps(identifiers: &[String]) -> Vec<AppInfo> {
+    let mut result = Vec::new();
+    unsafe {
+        let pool = NSAutoreleasePool::new(nil);
+        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let file_manager: id = msg_send![class!(NSFileManager), defaultManager];
+
+        for identifier in identifiers {
+            let ns_id = NSString::alloc(nil).init_str(identifier);
+            let url: id = msg_send![workspace, URLForApplicationWithBundleIdentifier: ns_id];
+            let _: () = msg_send![ns_id, release];
+
+            if url == nil {
+                result.push(AppInfo {
+                    display_name: identifier.clone(),
+                    identifier: identifier.clone(),
+                    icon_base64: None,
+                    is_running: false,
+                });
+                continue;
+            }
+
+            let path: id = msg_send![url, path];
+            let name: id = msg_send![file_manager, displayNameAtPath: path];
+            let mut display_name = if name != nil { nsstring_to_string(name) } else { identifier.clone() };
+            if let Some(stripped) = display_name.strip_suffix(".app") {
+                display_name = stripped.to_string();
+            }
+            let icon: id = msg_send![workspace, iconForFile: path];
+
+            result.push(AppInfo {
+                display_name,
+                identifier: identifier.clone(),
+                icon_base64: image_to_png_base64(icon),
+                is_running: false,
+            });
+        }
+
+        pool.drain();
+    }
+    result
+}
+
+unsafe fn image_to_png_base64(icon: id) -> Option<String> {
     if icon == nil {
         return None;
     }
-    
-    // Create a 32x32 representation
-    let size = cocoa::foundation::NSSize { 
-        width: 32.0, 
-        height: 32.0 
-    };
     
     // Get representations array
     let representations: id = msg_send![icon, representations];

@@ -31,7 +31,7 @@ init_ibus_component(IBusBus *bus)
         "org.freedesktop.IBus.KeyMagic3",   /* name */
         "KeyMagic 3 Input Method",           /* description */
         VERSION,                            /* version */
-        "GPL-3.0",                          /* license */
+        "GPL-2.0",                          /* license */
         "Thant Thet Khin Zaw",              /* author */
         "https://github.com/thantthet/keymagic-3", /* homepage */
         "",                                 /* command line */
@@ -44,7 +44,7 @@ init_ibus_component(IBusBus *bus)
         "KeyMagic 3",                           /* longname */
         "KeyMagic 3 Input Method for Myanmar and other languages", /* description */
         "",                               /* language */
-        "GPL-3.0",                          /* license */
+        "GPL-2.0",                          /* license */
         "Thant Thet Khin Zaw",              /* author */
         "keymagic3",                    /* icon */
         "us"                                /* layout */

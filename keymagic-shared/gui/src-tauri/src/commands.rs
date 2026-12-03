@@ -11,6 +11,68 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub type AppState = Arc<KeyboardManager>;
 
+/// Physical keys the configurator knows about: the engine's key, the DOM
+/// `KeyboardEvent.code`, and the US-layout characters without and with Shift.
+const KEY_MAPPINGS: &[(VirtualKey, &str, char, char)] = &[
+    // Number row (unshifted, shifted characters)
+    (VirtualKey::Oem3, "Backquote", '`', '~'),
+    (VirtualKey::Key1, "Digit1", '1', '!'),
+    (VirtualKey::Key2, "Digit2", '2', '@'),
+    (VirtualKey::Key3, "Digit3", '3', '#'),
+    (VirtualKey::Key4, "Digit4", '4', '$'),
+    (VirtualKey::Key5, "Digit5", '5', '%'),
+    (VirtualKey::Key6, "Digit6", '6', '^'),
+    (VirtualKey::Key7, "Digit7", '7', '&'),
+    (VirtualKey::Key8, "Digit8", '8', '*'),
+    (VirtualKey::Key9, "Digit9", '9', '('),
+    (VirtualKey::Key0, "Digit0", '0', ')'),
+    (VirtualKey::OemMinus, "Minus", '-', '_'),
+    (VirtualKey::OemPlus, "Equal", '=', '+'),
+    
+    // Top row (QWERTY)
+    (VirtualKey::KeyQ, "KeyQ", 'q', 'Q'),
+    (VirtualKey::KeyW, "KeyW", 'w', 'W'),
+    (VirtualKey::KeyE, "KeyE", 'e', 'E'),
+    (VirtualKey::KeyR, "KeyR", 'r', 'R'),
+    (VirtualKey::KeyT, "KeyT", 't', 'T'),
+    (VirtualKey::KeyY, "KeyY", 'y', 'Y'),
+    (VirtualKey::KeyU, "KeyU", 'u', 'U'),
+    (VirtualKey::KeyI, "KeyI", 'i', 'I'),
+    (VirtualKey::KeyO, "KeyO", 'o', 'O'),
+    (VirtualKey::KeyP, "KeyP", 'p', 'P'),
+    (VirtualKey::Oem4, "BracketLeft", '[', '{'),
+    (VirtualKey::Oem6, "BracketRight", ']', '}'),
+    (VirtualKey::Oem5, "Backslash", '\\', '|'),
+    
+    // Home row (ASDF)
+    (VirtualKey::KeyA, "KeyA", 'a', 'A'),
+    (VirtualKey::KeyS, "KeyS", 's', 'S'),
+    (VirtualKey::KeyD, "KeyD", 'd', 'D'),
+    (VirtualKey::KeyF, "KeyF", 'f', 'F'),
+    (VirtualKey::KeyG, "KeyG", 'g', 'G'),
+    (VirtualKey::KeyH, "KeyH", 'h', 'H'),
+    (VirtualKey::KeyJ, "KeyJ", 'j', 'J'),
+    (VirtualKey::KeyK, "KeyK", 'k', 'K'),
+    (VirtualKey::KeyL, "KeyL", 'l', 'L'),
+    (VirtualKey::Oem1, "Semicolon", ';', ':'),
+    (VirtualKey::Oem7, "Quote", '\'', '"'),
+    
+    // Bottom row (ZXCV)
+    (VirtualKey::KeyZ, "KeyZ", 'z', 'Z'),
+    (VirtualKey::KeyX, "KeyX", 'x', 'X'),
+    (VirtualKey::KeyC, "KeyC", 'c', 'C'),
+    (VirtualKey::KeyV, "KeyV", 'v', 'V'),
+    (VirtualKey::KeyB, "KeyB", 'b', 'B'),
+    (VirtualKey::KeyN, "KeyN", 'n', 'N'),
+    (VirtualKey::KeyM, "KeyM", 'm', 'M'),
+    (VirtualKey::OemComma, "Comma", ',', '<'),
+    (VirtualKey::OemPeriod, "Period", '.', '>'),
+    (VirtualKey::Oem2, "Slash", '/', '?'),
+    
+    // Space
+    (VirtualKey::Space, "Space", ' ', ' '),
+];
+
 // Re-export UpdateInfo from updater module
 pub use crate::updater::UpdateInfo;
 
@@ -31,6 +93,42 @@ pub struct KeyboardLayoutData {
 pub fn get_platform_info(state: State<AppState>) -> Result<PlatformInfo, String> {
     // Get platform info from the keyboard manager
     Ok(state.get_platform_info())
+}
+
+/// The system backdrop behind the main window, if any. The page only turns
+/// its title bar and sidebar see-through when this is set, so Windows 10 and
+/// older builds keep the solid look.
+static WINDOW_BACKDROP: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Puts Mica behind the main window on Windows 11 (build 22000 and later).
+#[cfg(target_os = "windows")]
+pub fn apply_window_backdrop(app: &tauri::App) {
+    use tauri::window::{Effect, EffectsBuilder};
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+
+    let build = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("CurrentBuildNumber"))
+        .ok()
+        .and_then(|build| build.parse::<u32>().ok())
+        .unwrap_or(0);
+    if build < 22000 {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    match window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build()) {
+        Ok(()) => {
+            let _ = WINDOW_BACKDROP.set("mica");
+        }
+        Err(e) => log::warn!("Failed to apply Mica: {}", e),
+    }
+}
+
+#[tauri::command]
+pub fn window_backdrop() -> Option<String> {
+    WINDOW_BACKDROP.get().map(|backdrop| backdrop.to_string())
 }
 
 #[tauri::command]
@@ -105,65 +203,7 @@ pub fn get_keyboard_layout(
     };
 
     // Define key mappings from VirtualKey to DOM key names with their default characters
-    let key_mappings = [
-        // Number row (unshifted, shifted characters)
-        (VirtualKey::Oem3, "Backquote", '`', '~'),
-        (VirtualKey::Key1, "Digit1", '1', '!'),
-        (VirtualKey::Key2, "Digit2", '2', '@'),
-        (VirtualKey::Key3, "Digit3", '3', '#'),
-        (VirtualKey::Key4, "Digit4", '4', '$'),
-        (VirtualKey::Key5, "Digit5", '5', '%'),
-        (VirtualKey::Key6, "Digit6", '6', '^'),
-        (VirtualKey::Key7, "Digit7", '7', '&'),
-        (VirtualKey::Key8, "Digit8", '8', '*'),
-        (VirtualKey::Key9, "Digit9", '9', '('),
-        (VirtualKey::Key0, "Digit0", '0', ')'),
-        (VirtualKey::OemMinus, "Minus", '-', '_'),
-        (VirtualKey::OemPlus, "Equal", '=', '+'),
-        
-        // Top row (QWERTY)
-        (VirtualKey::KeyQ, "KeyQ", 'q', 'Q'),
-        (VirtualKey::KeyW, "KeyW", 'w', 'W'),
-        (VirtualKey::KeyE, "KeyE", 'e', 'E'),
-        (VirtualKey::KeyR, "KeyR", 'r', 'R'),
-        (VirtualKey::KeyT, "KeyT", 't', 'T'),
-        (VirtualKey::KeyY, "KeyY", 'y', 'Y'),
-        (VirtualKey::KeyU, "KeyU", 'u', 'U'),
-        (VirtualKey::KeyI, "KeyI", 'i', 'I'),
-        (VirtualKey::KeyO, "KeyO", 'o', 'O'),
-        (VirtualKey::KeyP, "KeyP", 'p', 'P'),
-        (VirtualKey::Oem4, "BracketLeft", '[', '{'),
-        (VirtualKey::Oem6, "BracketRight", ']', '}'),
-        (VirtualKey::Oem5, "Backslash", '\\', '|'),
-        
-        // Home row (ASDF)
-        (VirtualKey::KeyA, "KeyA", 'a', 'A'),
-        (VirtualKey::KeyS, "KeyS", 's', 'S'),
-        (VirtualKey::KeyD, "KeyD", 'd', 'D'),
-        (VirtualKey::KeyF, "KeyF", 'f', 'F'),
-        (VirtualKey::KeyG, "KeyG", 'g', 'G'),
-        (VirtualKey::KeyH, "KeyH", 'h', 'H'),
-        (VirtualKey::KeyJ, "KeyJ", 'j', 'J'),
-        (VirtualKey::KeyK, "KeyK", 'k', 'K'),
-        (VirtualKey::KeyL, "KeyL", 'l', 'L'),
-        (VirtualKey::Oem1, "Semicolon", ';', ':'),
-        (VirtualKey::Oem7, "Quote", '\'', '"'),
-        
-        // Bottom row (ZXCV)
-        (VirtualKey::KeyZ, "KeyZ", 'z', 'Z'),
-        (VirtualKey::KeyX, "KeyX", 'x', 'X'),
-        (VirtualKey::KeyC, "KeyC", 'c', 'C'),
-        (VirtualKey::KeyV, "KeyV", 'v', 'V'),
-        (VirtualKey::KeyB, "KeyB", 'b', 'B'),
-        (VirtualKey::KeyN, "KeyN", 'n', 'N'),
-        (VirtualKey::KeyM, "KeyM", 'm', 'M'),
-        (VirtualKey::OemComma, "Comma", ',', '<'),
-        (VirtualKey::OemPeriod, "Period", '.', '>'),
-        (VirtualKey::Oem2, "Slash", '/', '?'),
-        
-        // Space
-        (VirtualKey::Space, "Space", ' ', ' '),
-    ];
+    let key_mappings = KEY_MAPPINGS;
 
     // Generate key mappings using the engine
     for (vk, dom_key, unshifted_char, shifted_char) in key_mappings.iter() {
@@ -280,34 +320,79 @@ pub fn quit_app(app_handle: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_keyboards_folder(_state: State<AppState>) -> Result<(), String> {
-    // This would need access to the platform instance to get keyboards_dir
-    // For now, we'll use a placeholder
+pub fn get_keyboards_folder(state: State<AppState>) -> Result<String, String> {
+    Ok(state.get_platform().get_keyboards_dir().to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn open_keyboards_folder(state: State<AppState>) -> Result<(), String> {
+    let dir = state.get_platform().get_keyboards_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
     #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg("C:\\ProgramData\\KeyMagic\\Keyboards")
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Names and icons for the apps in the composition mode list.
+#[tauri::command]
+pub async fn lookup_apps(identifiers: Vec<String>) -> Result<Vec<AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::app_enumerator::lookup_apps(&identifiers))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Open the desktop's keyboard / input source settings (Linux).
+#[tauri::command]
+pub fn open_linux_keyboard_settings() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        std::process::Command::new("xdg-open")
-            .arg("/usr/share/keymagic/keyboards")
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let attempts: [(&str, &[&str]); 3] = [
+            ("gnome-control-center", &["keyboard"]),
+            ("systemsettings", &["kcm_keyboard"]),
+            ("ibus-setup", &[]),
+        ];
+        for (program, args) in attempts {
+            if std::process::Command::new(program).args(args).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("Could not find the keyboard settings for this desktop".to_string())
     }
-    
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
-        std::process::Command::new("open")
-            .arg("/Library/Application Support/KeyMagic/Keyboards")
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        Err("Only available on Linux".to_string())
     }
-    
-    Ok(())
+}
+
+/// Restart the IBus daemon so it reloads KeyMagic (Linux).
+#[tauri::command]
+pub fn restart_ibus() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::process::Command::new("ibus")
+            .arg("restart")
+            .status()
+            .map_err(|e| format!("Failed to run ibus: {}", e))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("ibus restart exited with {}", status))
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Only available on Linux".to_string())
+    }
 }
 
 #[tauri::command]
@@ -880,4 +965,312 @@ pub struct AppInfo {
 pub fn get_running_apps() -> Result<Vec<AppInfo>, String> {
     crate::app_enumerator::get_running_apps()
         .map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------
+// Try it: a private engine instance that the configurator's test field
+// types through, separate from the engine the input method uses.
+// ------------------------------------------------------------------
+
+#[derive(Default)]
+pub struct TryoutState(pub std::sync::Mutex<Option<keymagic_core::KeyMagicEngine>>);
+
+#[derive(Debug, Serialize)]
+pub struct TryoutResult {
+    /// Whether the engine handled the key. When false the field should
+    /// behave as if KeyMagic were not there.
+    pub processed: bool,
+    /// Characters to delete before the caret
+    pub delete_count: usize,
+    /// Text to insert at the caret
+    pub insert: String,
+}
+
+#[tauri::command]
+pub fn tryout_start(
+    state: State<AppState>,
+    tryout: State<TryoutState>,
+    keyboard_id: String,
+) -> Result<(), String> {
+    let keyboard = state
+        .get_keyboards()
+        .into_iter()
+        .find(|k| k.id == keyboard_id)
+        .ok_or_else(|| format!("Keyboard not found: {}", keyboard_id))?;
+    let layout = state
+        .load_keyboard_file(&keyboard.path)
+        .map_err(|e| format!("Failed to load keyboard file: {}", e))?;
+    let engine = keymagic_core::KeyMagicEngine::new(layout)
+        .map_err(|e| format!("Failed to create engine: {}", e))?;
+    *tryout.0.lock().map_err(|e| e.to_string())? = Some(engine);
+    Ok(())
+}
+
+/// Start Try it with a .kms script compiled in memory, so a keyboard can be
+/// tried while it is being written, without installing it.
+#[tauri::command]
+pub fn tryout_start_kms(tryout: State<TryoutState>, file_path: String) -> Result<(), String> {
+    let layout = kms2km2::compile_kms_file(std::path::Path::new(&file_path))
+        .map_err(|e| e.to_string())?;
+    let engine = keymagic_core::KeyMagicEngine::new(layout)
+        .map_err(|e| format!("Failed to create engine: {}", e))?;
+    *tryout.0.lock().map_err(|e| e.to_string())? = Some(engine);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tryout_reset(tryout: State<TryoutState>) -> Result<(), String> {
+    if let Some(engine) = tryout.0.lock().map_err(|e| e.to_string())?.as_mut() {
+        engine.reset();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tryout_stop(tryout: State<TryoutState>) -> Result<(), String> {
+    *tryout.0.lock().map_err(|e| e.to_string())? = None;
+    Ok(())
+}
+
+/// Feed one key press, identified by its physical DOM `code`, to the test
+/// engine. The character is the US-layout one, as the input methods do for
+/// keyboards based on US positions.
+#[tauri::command]
+pub fn tryout_key(
+    tryout: State<TryoutState>,
+    code: String,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    caps_lock: bool,
+) -> Result<TryoutResult, String> {
+    let not_processed = TryoutResult { processed: false, delete_count: 0, insert: String::new() };
+
+    let (vk, character) = if let Some((vk, _, normal, shifted)) =
+        KEY_MAPPINGS.iter().find(|(_, dom, _, _)| *dom == code)
+    {
+        let mut ch = if shift { *shifted } else { *normal };
+        if caps_lock && ch.is_ascii_alphabetic() {
+            ch = if shift { ch.to_ascii_lowercase() } else { ch.to_ascii_uppercase() };
+        }
+        (*vk, if ctrl { None } else { Some(ch) })
+    } else {
+        match code.as_str() {
+            "Backspace" => (VirtualKey::Back, None),
+            "Enter" | "NumpadEnter" => (VirtualKey::Return, None),
+            "Tab" => (VirtualKey::Tab, None),
+            "Escape" => (VirtualKey::Escape, None),
+            "Delete" => (VirtualKey::Delete, None),
+            _ => return Ok(not_processed),
+        }
+    };
+
+    let mut guard = tryout.0.lock().map_err(|e| e.to_string())?;
+    let engine = match guard.as_mut() {
+        Some(engine) => engine,
+        None => return Err("Try it is not started".to_string()),
+    };
+
+    let output = engine
+        .process_key(KeyInput::new(vk as u16, ModifierState::new(shift, ctrl, alt, caps_lock), character))
+        .map_err(|e| e.to_string())?;
+
+    if !output.is_processed {
+        return Ok(not_processed);
+    }
+    use keymagic_core::engine::ActionType;
+    let (delete_count, insert) = match output.action {
+        ActionType::None => (0, String::new()),
+        ActionType::Insert(text) => (0, text),
+        ActionType::BackspaceDelete(n) => (n, String::new()),
+        ActionType::BackspaceDeleteAndInsert(n, text) => (n, text),
+    };
+    Ok(TryoutResult { processed: true, delete_count, insert })
+}
+
+
+// ------------------------------------------------------------------
+// Create Keyboard: compile a .kms script and report what it contains
+// ------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct KmsDiagnostic {
+    pub message: String,
+    /// 1-based line in the script, when the compiler knows it
+    pub line: Option<usize>,
+    /// A few lines around the problem: (line number, text)
+    pub excerpt: Vec<(usize, String)>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KmsOptions {
+    pub track_caps: bool,
+    pub smart_backspace: bool,
+    pub eat_unused_keys: bool,
+    pub us_layout_based: bool,
+    pub ctrl_alt_as_altgr: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KmsPreview {
+    pub ok: bool,
+    pub error: Option<KmsDiagnostic>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub font: Option<String>,
+    pub hotkey: Option<String>,
+    pub icon_base64: Option<String>,
+    pub options: Option<KmsOptions>,
+    pub rules: usize,
+    pub variables: usize,
+    pub states: usize,
+}
+
+/// Compile a .kms file without writing anything and describe the result.
+#[tauri::command]
+pub fn compile_kms_preview(file_path: String) -> Result<KmsPreview, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use keymagic_core::types::km2::BinaryFormatElement;
+    use keymagic_core::types::errors::KmsError;
+
+    let path = PathBuf::from(&file_path);
+    let source = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Couldn't read {}: {}", file_path, e))?;
+
+    match kms2km2::compile_kms_file(&path) {
+        Ok(km2) => {
+            let metadata = km2.metadata();
+            let opts = km2.header.layout_options;
+            let mut states = std::collections::HashSet::new();
+            for rule in &km2.rules {
+                for element in rule.lhs.iter().chain(rule.rhs.iter()) {
+                    if let BinaryFormatElement::Switch(id) = element {
+                        states.insert(*id);
+                    }
+                }
+            }
+            Ok(KmsPreview {
+                ok: true,
+                error: None,
+                name: metadata.name(),
+                description: metadata.description(),
+                font: metadata.font_family(),
+                hotkey: metadata.hotkey(),
+                icon_base64: metadata.icon().map(|data| STANDARD.encode(data)),
+                options: Some(KmsOptions {
+                    track_caps: opts.track_caps != 0,
+                    smart_backspace: opts.auto_bksp != 0,
+                    eat_unused_keys: opts.eat != 0,
+                    us_layout_based: opts.pos_based != 0,
+                    ctrl_alt_as_altgr: opts.right_alt != 0,
+                }),
+                rules: km2.rules.len(),
+                variables: km2.strings.len(),
+                states: states.len(),
+            })
+        }
+        Err(error) => {
+            // Some errors (a missing icon file, say) report line 0.
+            let line = match &error {
+                KmsError::Parse { line, .. } if *line > 0 => Some(*line),
+                _ => None,
+            };
+            let message = match &error {
+                KmsError::Parse { message, .. } => message.clone(),
+                other => other.to_string(),
+            };
+            let excerpt = line
+                .map(|line| {
+                    let lines: Vec<&str> = source.lines().collect();
+                    let first = line.saturating_sub(2).max(1);
+                    let last = (line + 1).min(lines.len());
+                    (first..=last)
+                        .filter_map(|n| lines.get(n - 1).map(|text| (n, text.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(KmsPreview {
+                ok: false,
+                error: Some(KmsDiagnostic { message, line, excerpt }),
+                name: None,
+                description: None,
+                font: None,
+                hotkey: None,
+                icon_base64: None,
+                options: None,
+                rules: 0,
+                variables: 0,
+                states: 0,
+            })
+        }
+    }
+}
+
+/// Last-modified time of a file in milliseconds, so the page can recompile
+/// when the script is saved in another editor.
+#[tauri::command]
+pub fn file_modified_ms(file_path: String) -> Result<u64, String> {
+    let modified = std::fs::metadata(&file_path)
+        .and_then(|m| m.modified())
+        .map_err(|e| e.to_string())?;
+    Ok(modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0))
+}
+
+/// Compile a .kms file and install it. When `replace_id` names a keyboard
+/// installed from this script before, that keyboard is updated in place.
+#[tauri::command]
+pub fn install_kms(
+    state: State<AppState>,
+    file_path: String,
+    replace_id: Option<String>,
+) -> Result<KeyboardInfo, String> {
+    let input = PathBuf::from(&file_path);
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("keyboard")
+        .to_string();
+    let temp_dir = std::env::temp_dir().join("keymagic-create");
+    std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    let compiled = temp_dir.join(format!("{}.km2", stem));
+    kms2km2::convert_kms_to_km2(&input, &compiled).map_err(|e| e.to_string())?;
+
+    let result = match replace_id.filter(|id| state.get_keyboard(id).is_some()) {
+        Some(id) => state.replace_keyboard_file(&id, &compiled),
+        None => state.import_keyboard(&compiled),
+    }
+    .map_err(|e| e.to_string());
+
+    let _ = std::fs::remove_file(&compiled);
+    result
+}
+
+const KMS_TEMPLATE: &str = r#"/*
+@NAME = "My Keyboard"
+@DESCRIPTION = "Describe what this keyboard types"
+@FONTFAMILY = "Noto Sans Myanmar"
+@US_LAYOUT_BASED = "TRUE"
+@SMART_BACKSPACE = "TRUE"
+*/
+
+// Each rule maps what you type (left) to what appears (right).
+"k" => "က"
+"K" => "ခ"
+"g" => "ဂ"
+
+// Variables group characters. [*] matches any one of them and $1 refers
+// back to what it matched.
+$consonants = "ကခဂ"
+$consonants[*] + "a" => $1 + "ာ"
+
+// See the KMS format guide for states, virtual keys and more.
+"#;
+
+/// Write a starter .kms script to `file_path`.
+#[tauri::command]
+pub fn create_kms_template(file_path: String) -> Result<(), String> {
+    std::fs::write(&file_path, KMS_TEMPLATE).map_err(|e| e.to_string())
 }

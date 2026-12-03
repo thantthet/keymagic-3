@@ -15,6 +15,8 @@ struct KeyboardInfo;
 struct KeyInfo {
     std::wstring unshifted;
     std::wstring shifted;
+    bool mappedUnshifted = false;  // the keyboard changes what this key types
+    bool mappedShifted = false;
 };
 
 // Visual key structure for rendering
@@ -24,6 +26,21 @@ struct VisualKey {
     std::wstring unshifted;
     std::wstring shifted;
     bool isModifier;
+    bool mappedUnshifted = false;
+    bool mappedShifted = false;
+};
+
+// Colours for the light and dark themes
+struct PreviewTheme {
+    Gdiplus::Color background;
+    Gdiplus::Color keycap;
+    Gdiplus::Color keycapUnmapped;
+    Gdiplus::Color modifier;
+    Gdiplus::Color border;
+    Gdiplus::Color text;
+    Gdiplus::Color textSecondary;
+    Gdiplus::Color textTertiary;
+    Gdiplus::Color accent;
 };
 
 class KeyboardPreviewWindow {
@@ -58,6 +75,8 @@ private:
     void OnPaint(HDC hdc);
     void DrawKeyboard(Gdiplus::Graphics& graphics);
     void DrawKey(Gdiplus::Graphics& graphics, const VisualKey& key);
+    void ApplyTheme();
+    void ApplyWindowStyle();
     void DrawTextWithComplexScript(Gdiplus::Graphics& graphics, const std::wstring& text, 
                                    const Gdiplus::RectF& rect, const Gdiplus::StringFormat& format,
                                    const Gdiplus::Brush& brush, float fontSize);
@@ -103,6 +122,7 @@ private:
     static const int BASE_KEY_GAP = 4;
     static const int BASE_MARGIN = 20;
     static const int BASE_TITLE_HEIGHT = 40;
+    static constexpr float BASE_SCALE = 0.7f;  // compact size at 96 DPI
     
     // Scaling
     float m_scale;
@@ -113,6 +133,20 @@ private:
     static const UINT TIMER_AUTO_HIDE = 1;
     static const UINT AUTO_HIDE_DELAY = 5000; // 5 seconds
     
+    // While visible, the preview shows the Shift layer while Shift is held
+    static const UINT TIMER_SHIFT_POLL = 2;
+    bool m_showShift = false;
+
+    // On acrylic, repaint once just after showing: DWM drops the first frame
+    // painted right after the acrylic accent is turned on or changed
+    static const UINT TIMER_REPAINT = 3;
+
+    bool m_darkMode = false;
+    // Windows 11 with transparency effects on: the preview sits on acrylic
+    // and paints translucent keycaps over it
+    bool m_acrylic = false;
+    PreviewTheme m_theme;
+
     // Tracking for smart auto-hide
     POINT m_lastTrayIconPos;
     bool IsMouseNearTrayIcon() const;

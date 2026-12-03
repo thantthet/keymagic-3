@@ -462,7 +462,7 @@ void TrayManager::UpdateTrayIcon() {
         KeyboardInfo info;
         if (m_registryMonitor->GetKeyboardInfo(m_currentKeyboardId, info)) {
             // Update icon
-            HICON hIcon = m_iconCache->GetIcon(m_currentKeyboardId, info.path, DEFAULT_ICON_SIZE);
+            HICON hIcon = m_iconCache->GetIcon(m_currentKeyboardId, info.path, GetSystemMetrics(SM_CXSMICON));  // small-icon size at the system DPI
             if (hIcon) {
                 m_trayIcon->SetIcon(hIcon);
             }

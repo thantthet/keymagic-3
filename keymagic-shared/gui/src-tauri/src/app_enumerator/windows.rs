@@ -1220,3 +1220,67 @@ fn extract_scale_from_filename(filename: &str) -> Option<u32> {
     
     None
 }
+/// Look up apps by exe name (the identifier stored in the composition mode
+/// list). Running apps give the most accurate path; otherwise try the
+/// "App Paths" registry entries and System32. Unknown exes come back with
+/// no icon and the exe name as their name.
+pub fn lookup_apps(identifiers: &[String]) -> Vec<AppInfo> {
+    let running = get_running_apps().unwrap_or_default();
+    identifiers
+        .iter()
+        .map(|identifier| {
+            let wanted = identifier.to_lowercase();
+            if let Some(app) = running.iter().find(|a| a.identifier.to_lowercase() == wanted) {
+                return AppInfo {
+                    display_name: app.display_name.clone(),
+                    identifier: identifier.clone(),
+                    icon_base64: app.icon_base64.clone(),
+                    is_running: true,
+                };
+            }
+            match find_exe_path(identifier) {
+                Some(path) => AppInfo {
+                    display_name: extract_display_name(&path),
+                    identifier: identifier.clone(),
+                    icon_base64: extract_icon_as_base64(&path),
+                    is_running: false,
+                },
+                None => AppInfo {
+                    display_name: identifier.clone(),
+                    identifier: identifier.clone(),
+                    icon_base64: None,
+                    is_running: false,
+                },
+            }
+        })
+        .collect()
+}
+
+fn find_exe_path(exe_name: &str) -> Option<String> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let subkey = format!(
+        "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{}",
+        exe_name
+    );
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        if let Ok(key) = RegKey::predef(hive).open_subkey(&subkey) {
+            if let Ok(value) = key.get_value::<String, _>("") {
+                let path = value.trim_matches('"').to_string();
+                if Path::new(&path).exists() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    for dir in [format!("{}\\System32", system_root), system_root.clone()] {
+        let candidate = Path::new(&dir).join(exe_name);
+        if candidate.exists() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+    None
+}

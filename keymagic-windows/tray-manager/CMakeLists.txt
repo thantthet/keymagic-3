@@ -100,9 +100,10 @@ endif()
 set_property(TARGET keymagic-tray PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# Add manifest for high DPI support
+# Embed the manifest (per-monitor DPI awareness). CMake only embeds sources
+# with the .manifest extension.
 if(MSVC)
-    target_sources(keymagic-tray PRIVATE manifest.xml)
+    target_sources(keymagic-tray PRIVATE keymagic-tray.manifest)
 endif()
 
 # Installation

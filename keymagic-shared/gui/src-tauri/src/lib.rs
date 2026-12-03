@@ -58,6 +58,7 @@ pub fn run() {
             // Store in app state
             app.manage(keyboard_manager.clone() as AppState);
             app.manage(hotkey_manager.clone());
+            app.manage(commands::TryoutState::default());
             
             // Setup plugins
             app.handle().plugin(tauri_plugin_opener::init())?;
@@ -109,6 +110,9 @@ pub fn run() {
             }))?;
             
             
+            #[cfg(target_os = "windows")]
+            commands::apply_window_backdrop(app);
+
             // Check for updates on startup (async)
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -135,6 +139,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
+            commands::window_backdrop,
             commands::get_keyboards,
             commands::get_active_keyboard,
             commands::set_active_keyboard,
@@ -176,6 +181,19 @@ pub fn run() {
             commands::validate_kms_file,
             commands::convert_kms_file,
             commands::get_running_apps,
+            commands::lookup_apps,
+            commands::compile_kms_preview,
+            commands::file_modified_ms,
+            commands::install_kms,
+            commands::create_kms_template,
+            commands::tryout_start,
+            commands::tryout_start_kms,
+            commands::tryout_key,
+            commands::tryout_reset,
+            commands::tryout_stop,
+            commands::get_keyboards_folder,
+            commands::open_linux_keyboard_settings,
+            commands::restart_ibus,
             #[cfg(target_os = "macos")]
             imk_installer::check_imk_status,
             #[cfg(target_os = "macos")]

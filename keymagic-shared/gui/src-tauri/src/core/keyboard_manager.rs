@@ -328,6 +328,45 @@ impl KeyboardManager {
         Ok(())
     }
     
+    /// Replace an installed keyboard's file with a newly compiled one, keeping
+    /// its id, hotkey, enabled state and whether it is in use.
+    pub fn replace_keyboard_file(&self, keyboard_id: &str, new_file: &Path) -> Result<KeyboardInfo> {
+        let layout = self.load_keyboard_file(new_file)?;
+        let dest = self
+            .get_keyboard(keyboard_id)
+            .ok_or_else(|| anyhow!("Keyboard not found: {}", keyboard_id))?
+            .path;
+        fs::copy(new_file, &dest)?;
+        let hash = self.calculate_file_hash(&dest)?;
+
+        let metadata = layout.metadata();
+        let default_hotkey = metadata.hotkey();
+        let mut keyboards = self.keyboards.lock().unwrap();
+        let keyboard = keyboards
+            .get_mut(keyboard_id)
+            .ok_or_else(|| anyhow!("Keyboard not found: {}", keyboard_id))?;
+        if let Some(name) = metadata.name() {
+            keyboard.name = name;
+        }
+        keyboard.description = metadata.description();
+        keyboard.icon_data = metadata.icon().map(|data| data.to_vec());
+        keyboard.default_display_hotkey = default_hotkey
+            .as_ref()
+            .map(|h| self.platform.normalize_hotkey_for_display(h));
+        keyboard.default_hotkey = default_hotkey;
+        keyboard.hash = hash;
+        let updated = keyboard.clone();
+        drop(keyboards);
+
+        self.save_keyboards_to_config()?;
+
+        if self.get_active_keyboard().as_deref() == Some(keyboard_id) {
+            *self.engine.lock().unwrap() = Some(KeyMagicEngine::new(layout)?);
+        }
+        let _ = self.platform.notify_ime_update(keyboard_id);
+        Ok(updated)
+    }
+
     pub fn import_keyboard(&self, file_path: &Path) -> Result<KeyboardInfo> {
         // Load the keyboard to validate it
         let layout = self.load_keyboard_file(file_path)?;

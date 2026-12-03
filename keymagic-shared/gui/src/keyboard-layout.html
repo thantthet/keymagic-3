@@ -1,820 +1,359 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Keyboard Layout</title>
+  <link rel="stylesheet" href="styles.css" />
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
+    /* This window isn't transparent, so paint the whole page. */
+    html, body,
+    .platform-macos, .platform-macos body {
+      background: var(--window);
     }
-    
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #ffffff;
-      padding: 20px;
-      padding-top: 45px;
-      -webkit-user-select: none;
-      -moz-user-select: none;
-      -ms-user-select: none;
-      user-select: none;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
     }
 
-    body.macos {
-      padding-top: 48px;
-    }
-
-    /* Header is hidden on screen (name lives in titlebar) and only shown in print */
-    .layout-header {
-      display: none;
-    }
-
-    .layout-header h1 {
-      color: #333;
-      font-size: 24px;
-    }
-
-    /* Custom titlebar: shown by default for Windows/Linux (decorations: false) */
-    .titlebar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 36px;
-      background: #e8e8e8;
-      border-bottom: 1px solid #d0d0d0;
-      display: grid;
-      grid-template-columns: 1fr auto auto;
-      align-items: center;
-      z-index: 100;
-    }
-
-    .titlebar-drag {
-      height: 100%;
+    .popout-bar {
       display: flex;
       align-items: center;
-      padding-left: 12px;
+      gap: 10px;
+      height: 44px;
+      flex: none;
+      padding: 0 10px 0 14px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--separator);
     }
 
-    .titlebar-title {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      max-width: 60%;
-      font-size: 13px;
-      font-weight: 600;
-      color: #555;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      pointer-events: none;
+    /* Room for the traffic lights */
+    .platform-macos .popout-bar {
+      padding-left: 84px;
     }
 
-    .titlebar-actions {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      padding: 0 4px;
+    .platform-windows .popout-bar {
+      padding-right: 0;
     }
 
-    .titlebar-controls {
-      display: flex;
-      align-items: center;
-    }
-
-    .titlebar-controls button {
-      appearance: none;
-      border: none;
-      background: transparent;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 36px;
-      height: 36px;
-      cursor: pointer;
-      color: #555;
-    }
-
-    .titlebar-controls button:hover {
-      background: rgba(0, 0, 0, 0.08);
-    }
-
-    .titlebar-controls button.close:hover {
-      background: #e81123;
-      color: white;
-    }
-
-    .titlebar-controls button svg {
-      width: 10px;
-      height: 10px;
-    }
-
-    .layout-actions {
+    .popout-keyboard {
       display: flex;
       align-items: center;
       gap: 8px;
+      min-width: 0;
     }
-    
-    .btn {
-      padding: 5px 12px;
-      border: none;
-      border-radius: 4px;
+
+    .popout-keyboard .kb-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
       font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
     }
-    
-    .btn-primary {
-      background: #2196F3;
-      color: white;
-    }
-    
-    .btn-primary:hover {
-      background: #1976D2;
-    }
-    
-    .btn-secondary {
-      background: #e0e0e0;
-      color: #333;
-    }
-    
-    .btn-secondary:hover {
-      background: #d0d0d0;
-    }
-    
-    .icon-btn {
+
+    .popout-select {
       appearance: none;
-      border: none;
+      font: inherit;
+      font-weight: 600;
+      color: var(--text);
       background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 3px 22px 3px 6px;
+      max-width: 260px;
+      text-overflow: ellipsis;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 6px center;
+    }
+
+    .popout-select:hover {
+      background-color: var(--hover);
+    }
+
+    .popout-select option {
+      background: var(--window);
+      color: var(--text);
+    }
+
+    .popout-spacer {
+      flex: 1;
+      align-self: stretch;
+    }
+
+    .popout-pin {
+      appearance: none;
+      width: 30px;
+      height: 30px;
+      flex: none;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 32px;
-      height: 32px;
-      cursor: pointer;
-      color: #555;
-      border-radius: 6px;
-      transition: background 0.15s, color 0.15s;
     }
 
-    .icon-btn:hover {
-      background: rgba(0, 0, 0, 0.08);
+    .popout-pin:hover {
+      background: var(--hover);
     }
 
-    .icon-btn svg {
-      width: 16px;
-      height: 16px;
+    .popout-pin[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
     }
 
-    .icon-btn.pinned {
-      background: rgba(255, 193, 7, 0.25);
-      color: #b8860b;
+    .popout-pin svg {
+      width: 15px;
+      height: 15px;
     }
 
-    .icon-btn.pinned:hover {
-      background: rgba(255, 193, 7, 0.35);
-    }
-    
-    .keyboard-container {
+    .popout-body {
+      flex: 1;
+      min-height: 0;
       display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 200px;
-      padding: 20px 20px 0;
-    }
-    
-    .keyboard-layout {
-      max-width: 1085px;
-      width: 100%;
-      background: #efeff2;
-      border: 1px solid #e8e8ed;
-      border-radius: 16px;
-      padding: 20px;
-      display: grid;
-      grid-template-columns: repeat(30, 1fr);
-      grid-template-rows: repeat(5, 60px);
-      gap: 5px;
-    }
-    
-    .key {
-      background: #ffffff;
-      border: 1px solid #d2d2d7;
-      border-radius: 6px;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-      position: relative;
-      font-size: 15px;
-      transition: border-color 0.1s, background 0.1s;
-      grid-column: span 2;
-      min-width: 0; /* Prevent grid blowout */
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 12px 10px;
+      overflow: auto;
     }
 
-    .key:hover {
-      background: #fafafa;
-      border-color: #b8b8bd;
-    }
-    
-    /* Key size modifiers using grid spans */
-    .key.backspace { grid-column: span 4; }
-    .key.tab { grid-column: span 3; }
-    .key.backslash { grid-column: span 3; }
-    .key.caps { grid-column: span 4; }
-    .key.enter { grid-column: span 4; }
-    .key.shift-left { grid-column: span 5; }
-    .key.shift-right { grid-column: span 5; }
-    .key.ctrl { grid-column: span 3; }
-    .key.alt { grid-column: span 3; }
-    .key.win { grid-column: span 3; }
-    .key.menu { grid-column: span 3; }
-    .key.space { grid-column: span 9; }
-    
-    .key-ascii,
-    .key-label {
-      position: absolute;
-      top: 5px;
-      left: 7px;
-      font-size: 10px;
-      color: #888;
-      font-weight: 500;
-      line-height: 1;
-    }
-
-    .key-label {
-      text-transform: uppercase;
-    }
-
-    .key-shifted {
-      position: absolute;
-      top: 5px;
-      right: 7px;
-      font-size: 13px;
-      color: #444;
-      line-height: 1;
-    }
-
-    .key-unshifted {
-      position: absolute;
-      bottom: 6px;
-      left: 0;
-      right: 0;
-      text-align: center;
-      font-size: 16px;
-      font-weight: 500;
-      color: #1d1d1f;
-      line-height: 1;
-    }
-    
-    /* Responsive adjustments */
-    @media (max-width: 1200px) {
-      .keyboard-layout {
-        grid-template-columns: repeat(30, minmax(0, 1fr));
-        grid-template-rows: repeat(5, max(50px, 5vw));
-      }
-
-      .key-shifted {
-        font-size: 11px;
-      }
-
-      .key-unshifted {
-        font-size: 14px;
-      }
-
-      .key-ascii,
-      .key-label {
-        font-size: 9px;
-      }
-    }
-
-    @media (max-width: 800px) {
-      .keyboard-layout {
-        grid-template-rows: repeat(5, minmax(25px, max(40px, 4vw)));
-        gap: 3px;
-        padding: 10px;
-      }
-
-      .key-shifted {
-        font-size: 9px;
-        top: 3px;
-        right: 4px;
-      }
-
-      .key-unshifted {
-        font-size: 12px;
-      }
-
-      .key-ascii,
-      .key-label {
-        font-size: 8px;
-        top: 3px;
-        left: 4px;
-      }
-    }
-    
-    /* Compact mode - hide everything except keyboard when window is small */
-    @media (max-width: 500px), (max-height: 350px) {
-      body {
-        padding: 10px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 100vh;
-        margin: 0;
-      }
-      
-      .layout-header,
-      .layout-actions,
-      .info-footer {
-        display: none;
-      }
-
-      .titlebar {
-        height: 30px;
-      }
-
-      .titlebar-controls button {
-        width: 30px;
-        height: 30px;
-      }
-      
-      .keyboard-container {
-        min-height: unset;
-        padding: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 100%;
-      }
-      
-      .keyboard-layout {
-        padding: 8px;
-        grid-template-rows: repeat(5, minmax(20px, 45px));
-        gap: 2px;
-        border-radius: 8px;
-        width: 100%;
-        max-width: 600px;
-        height: auto;
-      }
-      
-      .key {
-        border-width: 1px;
-        border-radius: 4px;
-      }
-      
-      .key-shifted {
-        font-size: 8px;
-        top: 2px;
-        right: 3px;
-      }
-
-      .key-unshifted {
-        font-size: 10px;
-      }
-
-      .key-ascii,
-      .key-label {
-        font-size: 7px;
-        top: 2px;
-        left: 3px;
-      }
-    }
-    
-    /* macOS: overlay title bar — traffic lights are native, content extends behind */
-    body.macos {
-      padding-top: 48px;
-    }
-
-    body.macos .titlebar {
-      background: linear-gradient(
-        to bottom,
-        #ffffff 0%,
-        #ffffff 60%,
-        rgba(255, 255, 255, 0.85) 100%
-      );
-      border-bottom: none;
-      height: 38px;
-      grid-template-columns: 1fr auto;
-      align-items: center;
-    }
-
-    /* Soft fade strip below the titlebar so content gradually appears as it scrolls out */
-    body.macos .titlebar::after {
-      content: '';
-      position: absolute;
-      top: 100%;
-      left: 0;
-      right: 0;
-      height: 24px;
-      background: linear-gradient(
-        to bottom,
-        rgba(255, 255, 255, 0.85) 0%,
-        rgba(255, 255, 255, 0) 100%
-      );
-      pointer-events: none;
-    }
-
-    body.macos .titlebar-drag {
-      /* Keep drag region but leave space for traffic lights */
-      padding-left: 76px;
-      height: 100%;
-      display: flex;
-      align-items: center;
-    }
-
-    body.macos .titlebar-controls {
-      display: none;
-    }
-
-    body.macos .titlebar-actions {
-      padding-right: 12px;
-    }
-
-    /* Hide inline actions — buttons are in the titlebar on all platforms */
-    .layout-actions {
-      display: none;
-    }
-
-    .loading {
-      text-align: center;
-      color: #666;
-    }
-    
-    .error {
-      text-align: center;
-      color: #f44336;
-    }
-    
-    .info-footer {
-      margin-top: 14px;
-      text-align: center;
-      color: #888;
-      font-size: 11px;
+    .popout-body .layout-keyboard {
+      background: transparent;
+      border: none;
       padding: 0;
     }
 
-    .info-footer p {
-      margin: 2px 0;
+    .popout-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-2);
     }
-    
-    @media print {
-      body {
-        background: white;
-        padding: 10px;
-        padding-top: 10px;
-      }
 
-      .titlebar,
-      .layout-actions {
-        display: none;
-      }
+    .popout-status .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-3);
+    }
 
-      .layout-header {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 20px;
-        gap: 12px;
-      }
-      
-      .keyboard-container {
-        padding: 0;
-      }
-      
-      .keyboard-layout {
-        box-shadow: none;
-        border: 1px solid #ddd;
-        background: white;
-        max-width: 100%;
-        grid-template-columns: repeat(30, 1fr);
-        grid-template-rows: repeat(5, 45px);
-      }
-      
-      .key {
-        box-shadow: none;
-        border: 1px solid #999;
-      }
-      
-      .key:hover {
-        background: #fafafa;
-        transform: none;
-        box-shadow: none;
-      }
+    .popout-status .dot.live {
+      background: var(--success);
+    }
+
+    .popout-status-right {
+      margin-left: auto;
+      color: var(--text-3);
+    }
+
+    .popout-error {
+      margin: auto;
+      color: var(--text-2);
+    }
+
+    .layout-key.pressed.mapped,
+    .layout-key.pressed {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .layout-key.pressed .key-label {
+      color: rgba(255, 255, 255, 0.8);
     }
   </style>
 </head>
 <body>
-  <div class="titlebar">
-    <div class="titlebar-drag" data-tauri-drag-region>
-      <span class="titlebar-title" id="titlebar-name" data-tauri-drag-region>Keyboard Layout</span>
+  <header class="popout-bar" data-tauri-drag-region>
+    <div class="popout-keyboard">
+      <span id="popout-icon"></span>
+      <select class="popout-select" id="popout-select" aria-label="Keyboard"></select>
     </div>
-    <div class="titlebar-actions">
-      <button class="icon-btn" id="pin-button" onclick="togglePin()" title="Pin window on top" aria-label="Pin window on top">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="8" y1="4" x2="16" y2="4"/>
-          <path d="M9 4v6l-2 3v2h10v-2l-2-3V4"/>
-          <line x1="12" y1="15" x2="12" y2="20"/>
-        </svg>
-      </button>
-      <button class="icon-btn" onclick="exportPDF()" title="Export as PDF" aria-label="Export as PDF">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <polyline points="7 10 12 15 17 10"/>
-          <line x1="12" y1="15" x2="12" y2="3"/>
-        </svg>
-      </button>
+    <span class="popout-spacer" data-tauri-drag-region></span>
+    <div class="segmented" role="group" aria-label="Layer">
+      <button class="segmented-item active" data-layer="auto" title="Follows the Shift key">Auto</button>
+      <button class="segmented-item" data-layer="normal">Normal</button>
+      <button class="segmented-item" data-layer="shift">Shift</button>
     </div>
-    <div class="titlebar-controls">
-      <button id="titlebar-minimize" title="Minimize">
-        <svg viewBox="0 0 12 12"><path fill="currentColor" d="M2 6h8v1H2z"/></svg>
-      </button>
-      <button id="titlebar-maximize" title="Maximize">
-        <svg viewBox="0 0 12 12"><path fill="currentColor" d="M2 2h8v8H2zm1 1v6h6V3z"/></svg>
-      </button>
-      <button id="titlebar-close" class="close" title="Close">
-        <svg viewBox="0 0 12 12"><path fill="currentColor" d="M1.5 0L6 4.5 10.5 0 12 1.5 7.5 6 12 10.5 10.5 12 6 7.5 1.5 12 0 10.5 4.5 6 0 1.5z"/></svg>
-      </button>
-    </div>
-  </div>
+    <button class="popout-pin" id="popout-pin" aria-pressed="false" title="Keep on top" aria-label="Keep on top">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+    </button>
+    <button class="titlebar-button" id="popout-minimize" aria-label="Minimize" hidden>
+      <svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg>
+    </button>
+    <button class="titlebar-button close" id="popout-close" aria-label="Close" hidden>
+      <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1"/></svg>
+    </button>
+  </header>
 
-  <div class="layout-header">
-    <h1 id="keyboard-name">Loading...</h1>
-    <div class="layout-actions" id="layout-actions">
-      <button class="btn btn-pin" id="pin-button-inline" onclick="togglePin()" title="Pin window on top">
-        📌
-      </button>
-      <button class="btn btn-primary" onclick="exportPDF()">Export as PDF</button>
+  <main class="popout-body">
+    <div class="layout-keyboard" id="popout-keyboard"></div>
+    <div class="popout-status">
+      <span class="dot" id="popout-dot"></span>
+      <span id="popout-status">Showing the Normal layer</span>
+      <span class="popout-status-right" id="popout-status-right"></span>
     </div>
-  </div>
-  
-  <div class="keyboard-container" id="keyboard-container">
-    <div class="loading">Loading keyboard layout...</div>
-  </div>
+  </main>
 
-  <div class="info-footer">
-    <p>Shifted characters are shown in the top-left corner of each key</p>
-    <p>Unshifted characters are shown in the center</p>
-  </div>
-  
   <script type="module">
     import { escapeHtml } from './js/html.js';
+    import { keyboardHtml } from './js/keyboard-view.js';
 
     const { invoke } = window.__TAURI__.core;
-    const { WebviewWindow } = window.__TAURI__.webviewWindow;
     const { getCurrentWindow } = window.__TAURI__.window;
-
-    // Window controls
     const appWindow = getCurrentWindow();
-    document.getElementById('titlebar-minimize')?.addEventListener('click', () => appWindow.minimize());
-    document.getElementById('titlebar-maximize')?.addEventListener('click', () => appWindow.toggleMaximize());
-    document.getElementById('titlebar-close')?.addEventListener('click', () => appWindow.close());
 
-    let layoutData = null;
-    let platformOs = 'windows';
+    const PIN_KEY = 'layout_popout_pinned';
+    const COLORS = ['#C2410C', '#0E7490', '#15803D', '#7C3AED', '#B91C1C', '#0369A1', '#A16207', '#BE185D'];
 
-    // Get keyboard ID from URL parameters
-    const urlParams = new URLSearchParams(window.location.search);
-    const keyboardId = urlParams.get('keyboardId');
+    const state = {
+      os: /Mac/i.test(navigator.userAgent) ? 'macos' : /Windows/i.test(navigator.userAgent) ? 'windows' : 'linux',
+      keyboards: [],
+      keyboardId: new URLSearchParams(location.search).get('keyboardId'),
+      data: null,
+      mode: 'auto',        // auto | normal | shift
+      shiftHeld: false,
+    };
 
-    // Load keyboard layout data on window load
-    async function loadKeyboardLayout() {
-      if (!keyboardId) {
-        document.getElementById('keyboard-container').innerHTML = '<div class="error">No keyboard ID provided</div>';
+    function setPlatform(os) {
+      state.os = os;
+      document.documentElement.classList.remove('platform-macos', 'platform-windows', 'platform-linux');
+      document.documentElement.classList.add(`platform-${os}`);
+      const custom = os === 'windows';
+      document.getElementById('popout-minimize').hidden = !custom;
+      document.getElementById('popout-close').hidden = !custom;
+    }
+    setPlatform(state.os);
+
+    const layer = () => state.mode === 'auto' ? (state.shiftHeld ? 'shift' : 'normal') : state.mode;
+
+    function colorFor(name) {
+      let hash = 0;
+      for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+      return COLORS[hash % COLORS.length];
+    }
+
+    function renderIcon(keyboard) {
+      const holder = document.getElementById('popout-icon');
+      if (!keyboard) { holder.innerHTML = ''; return; }
+      if (keyboard.icon_data) {
+        holder.innerHTML = `<span class="kb-icon"><img src="data:image/bmp;base64,${escapeHtml(keyboard.icon_data)}" alt=""></span>`;
+      } else {
+        const first = (Array.from(keyboard.name.trim())[0] || '?').toUpperCase();
+        holder.innerHTML = `<span class="kb-icon lettered" style="background:${colorFor(keyboard.name)}">${escapeHtml(first)}</span>`;
+      }
+    }
+
+    function render() {
+      const container = document.getElementById('popout-keyboard');
+      if (!state.data) {
+        container.innerHTML = '<p class="popout-error">Could not load this keyboard\'s layout.</p>';
         return;
       }
+      const pressed = [...container.querySelectorAll('.pressed')].map(k => k.dataset.code);
+      container.innerHTML = keyboardHtml(state.data, { os: state.os, layer: layer() });
+      pressed.forEach(code => container.querySelector(`[data-code="${CSS.escape(code)}"]`)?.classList.add('pressed'));
 
+      const current = layer() === 'shift' ? 'Shift' : 'Normal';
+      document.getElementById('popout-status').textContent = state.mode === 'auto'
+        ? (state.shiftHeld ? 'Shift held · showing the Shift layer' : 'Following the Shift key · showing the Normal layer')
+        : `Showing the ${current} layer`;
+      document.getElementById('popout-dot').classList.toggle('live', state.mode === 'auto');
+    }
+
+    async function loadKeyboard(keyboardId) {
+      state.keyboardId = keyboardId;
+      const keyboard = state.keyboards.find(k => k.id === keyboardId);
+      renderIcon(keyboard);
       try {
-        const [info, data] = await Promise.all([
-          invoke('get_platform_info').catch(() => null),
-          invoke('get_keyboard_layout', { keyboardId })
-        ]);
-
-        platformOs = info?.os || 'windows';
-        if (platformOs === 'macos') {
-          document.body.classList.add('macos');
-        }
-        layoutData = data;
-        displayKeyboardLayout();
+        state.data = await invoke('get_keyboard_layout', { keyboardId });
       } catch (error) {
         console.error('Failed to load keyboard layout:', error);
-        document.getElementById('keyboard-container').innerHTML = '<div class="error">Failed to load keyboard layout</div>';
+        state.data = null;
       }
+      if (keyboard) {
+        document.title = `${keyboard.name} – Layout`;
+        appWindow.setTitle(document.title).catch(() => {});
+      }
+      render();
     }
-    
-    function displayKeyboardLayout() {
-      const container = document.getElementById('keyboard-container');
-      const nameElement = document.getElementById('keyboard-name');
-      
-      if (!layoutData) {
-        container.innerHTML = '<div class="error">Failed to load keyboard layout</div>';
-        return;
-      }
-      
-      nameElement.textContent = `${layoutData.keyboard_name} - Keyboard Layout`;
-      document.getElementById('titlebar-name').textContent = layoutData.keyboard_name;
 
-      // Key outputs come from the keyboard file: escape them before they go into HTML.
-      const keys = {};
-      for (const [code, key] of Object.entries(layoutData.keys || {})) {
-        keys[code] = {
-          ...key,
-          shifted: key?.shifted ? escapeHtml(key.shifted) : key?.shifted,
-          unshifted: key?.unshifted ? escapeHtml(key.unshifted) : key?.unshifted,
-        };
-      }
-
-      // Platform-specific modifier labels
-      const altLabel = platformOs === 'macos' ? 'OPT' : 'ALT';
-      const winLabel = platformOs === 'macos' ? 'CMD'
-                     : platformOs === 'linux' ? 'SUPER'
-                     : 'WIN';
-
-      container.innerHTML = `
-        <div class="keyboard-layout">
-          <!-- Number row -->
-          <div class="key">
-            <span class="key-ascii">${'`'}</span>
-            <span class="key-shifted">${keys['Backquote']?.shifted || '~'}</span>
-            <span class="key-unshifted">${keys['Backquote']?.unshifted || '`'}</span>
-          </div>
-          ${[1,2,3,4,5,6,7,8,9,0].map(n => `
-            <div class="key">
-              <span class="key-ascii">${n}</span>
-              <span class="key-shifted">${keys['Digit' + n]?.shifted || ''}</span>
-              <span class="key-unshifted">${keys['Digit' + n]?.unshifted || n}</span>
-            </div>
-          `).join('')}
-          <div class="key">
-            <span class="key-ascii">-</span>
-            <span class="key-shifted">${keys['Minus']?.shifted || '_'}</span>
-            <span class="key-unshifted">${keys['Minus']?.unshifted || '-'}</span>
-          </div>
-          <div class="key">
-            <span class="key-ascii">=</span>
-            <span class="key-shifted">${keys['Equal']?.shifted || '+'}</span>
-            <span class="key-unshifted">${keys['Equal']?.unshifted || '='}</span>
-          </div>
-          <div class="key backspace">
-            <span class="key-label">BACKSPACE</span>
-          </div>
-
-          <!-- Top row -->
-          <div class="key tab">
-            <span class="key-label">TAB</span>
-          </div>
-          ${['Q','W','E','R','T','Y','U','I','O','P'].map(letter => `
-            <div class="key">
-              <span class="key-ascii">${letter}</span>
-              <span class="key-shifted">${keys['Key' + letter]?.shifted || letter}</span>
-              <span class="key-unshifted">${keys['Key' + letter]?.unshifted || letter.toLowerCase()}</span>
-            </div>
-          `).join('')}
-          <div class="key">
-            <span class="key-ascii">[</span>
-            <span class="key-shifted">${keys['BracketLeft']?.shifted || '{'}</span>
-            <span class="key-unshifted">${keys['BracketLeft']?.unshifted || '['}</span>
-          </div>
-          <div class="key">
-            <span class="key-ascii">]</span>
-            <span class="key-shifted">${keys['BracketRight']?.shifted || '}'}</span>
-            <span class="key-unshifted">${keys['BracketRight']?.unshifted || ']'}</span>
-          </div>
-          <div class="key backslash">
-            <span class="key-ascii">\\</span>
-            <span class="key-shifted">${keys['Backslash']?.shifted || '|'}</span>
-            <span class="key-unshifted">${keys['Backslash']?.unshifted || '\\\\'}</span>
-          </div>
-
-          <!-- Home row -->
-          <div class="key caps">
-            <span class="key-label">CAPS LOCK</span>
-          </div>
-          ${['A','S','D','F','G','H','J','K','L'].map(letter => `
-            <div class="key">
-              <span class="key-ascii">${letter}</span>
-              <span class="key-shifted">${keys['Key' + letter]?.shifted || letter}</span>
-              <span class="key-unshifted">${keys['Key' + letter]?.unshifted || letter.toLowerCase()}</span>
-            </div>
-          `).join('')}
-          <div class="key">
-            <span class="key-ascii">;</span>
-            <span class="key-shifted">${keys['Semicolon']?.shifted || ':'}</span>
-            <span class="key-unshifted">${keys['Semicolon']?.unshifted || ';'}</span>
-          </div>
-          <div class="key">
-            <span class="key-ascii">'</span>
-            <span class="key-shifted">${keys['Quote']?.shifted || '"'}</span>
-            <span class="key-unshifted">${keys['Quote']?.unshifted || "'"}</span>
-          </div>
-          <div class="key enter">
-            <span class="key-label">ENTER</span>
-          </div>
-
-          <!-- Bottom row -->
-          <div class="key shift-left">
-            <span class="key-label">SHIFT</span>
-          </div>
-          ${['Z','X','C','V','B','N','M'].map(letter => `
-            <div class="key">
-              <span class="key-ascii">${letter}</span>
-              <span class="key-shifted">${keys['Key' + letter]?.shifted || letter}</span>
-              <span class="key-unshifted">${keys['Key' + letter]?.unshifted || letter.toLowerCase()}</span>
-            </div>
-          `).join('')}
-          <div class="key">
-            <span class="key-ascii">,</span>
-            <span class="key-shifted">${keys['Comma']?.shifted || '<'}</span>
-            <span class="key-unshifted">${keys['Comma']?.unshifted || ','}</span>
-          </div>
-          <div class="key">
-            <span class="key-ascii">.</span>
-            <span class="key-shifted">${keys['Period']?.shifted || '>'}</span>
-            <span class="key-unshifted">${keys['Period']?.unshifted || '.'}</span>
-          </div>
-          <div class="key">
-            <span class="key-ascii">/</span>
-            <span class="key-shifted">${keys['Slash']?.shifted || '?'}</span>
-            <span class="key-unshifted">${keys['Slash']?.unshifted || '/'}</span>
-          </div>
-          <div class="key shift-right">
-            <span class="key-label">SHIFT</span>
-          </div>
-          
-          <!-- Space row -->
-          <div class="key ctrl">
-            <span class="key-label">CTRL</span>
-          </div>
-          <div class="key win">
-            <span class="key-label">${winLabel}</span>
-          </div>
-          <div class="key alt">
-            <span class="key-label">${altLabel}</span>
-          </div>
-          <div class="key space">
-            <span class="key-unshifted">${keys['Space']?.unshifted || ' '}</span>
-          </div>
-          <div class="key alt">
-            <span class="key-label">${altLabel}</span>
-          </div>
-          <div class="key win">
-            <span class="key-label">${winLabel}</span>
-          </div>
-          <div class="key menu">
-            <span class="key-label">MENU</span>
-          </div>
-          <div class="key ctrl">
-            <span class="key-label">CTRL</span>
-          </div>
-        </div>
-      `;
+    function setMode(mode) {
+      state.mode = mode;
+      document.querySelectorAll('.segmented-item').forEach(b => b.classList.toggle('active', b.dataset.layer === mode));
+      render();
     }
-    
-    window.exportPDF = async function() {
+
+    async function setPinned(pinned) {
+      document.getElementById('popout-pin').setAttribute('aria-pressed', String(pinned));
+      document.getElementById('popout-status-right').textContent = pinned ? 'Stays on top of other windows' : '';
+      localStorage.setItem(PIN_KEY, String(pinned));
       try {
-        const { getCurrentWebview } = window.__TAURI__.webview;
-        const webview = getCurrentWebview();
-        await webview.print();
+        await appWindow.setAlwaysOnTop(pinned);
       } catch (error) {
-        console.error('Print failed:', error);
-        // Fallback to window.print()
-        window.print();
+        console.error('Failed to change always-on-top:', error);
       }
     }
-    
-    // Pin functionality
-    let isPinned = false;
-    
-    window.togglePin = async function() {
-      const currentWindow = WebviewWindow.getCurrent();
-      isPinned = !isPinned;
+
+    async function init() {
+      try {
+        const info = await invoke('get_platform_info');
+        if (['macos', 'windows', 'linux'].includes(info.os)) setPlatform(info.os);
+      } catch (error) { /* keep the guess */ }
 
       try {
-        await currentWindow.setAlwaysOnTop(isPinned);
+        state.keyboards = (await invoke('get_keyboards'))
+          .filter(k => k.enabled !== false || k.id === state.keyboardId)
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+      } catch (error) {
+        state.keyboards = [];
+      }
+      const select = document.getElementById('popout-select');
+      select.innerHTML = state.keyboards
+        .map(k => `<option value="${escapeHtml(k.id)}"${k.id === state.keyboardId ? ' selected' : ''}>${escapeHtml(k.name)}</option>`)
+        .join('');
+      select.addEventListener('change', () => loadKeyboard(select.value));
 
-        // Update all pin buttons
-        for (const id of ['pin-button', 'pin-button-inline']) {
-          const btn = document.getElementById(id);
-          if (!btn) continue;
-          if (isPinned) {
-            btn.classList.add('pinned');
-            btn.title = 'Unpin window';
-          } else {
-            btn.classList.remove('pinned');
-            btn.title = 'Pin window on top';
-          }
+      document.querySelectorAll('.segmented-item').forEach(b => b.addEventListener('click', () => setMode(b.dataset.layer)));
+      document.getElementById('popout-pin').addEventListener('click', () => {
+        setPinned(document.getElementById('popout-pin').getAttribute('aria-pressed') !== 'true');
+      });
+      document.getElementById('popout-minimize').addEventListener('click', () => appWindow.minimize());
+      document.getElementById('popout-close').addEventListener('click', () => appWindow.close());
+
+      // While this window has focus, Auto follows the Shift key and pressed
+      // keys light up.
+      const keyElement = (code) => document.querySelector(`#popout-keyboard [data-code="${CSS.escape(code)}"]`);
+      document.addEventListener('keydown', (e) => {
+        if (e.target instanceof HTMLSelectElement) return;
+        if (e.key === 'Shift' && !state.shiftHeld) {
+          state.shiftHeld = true;
+          if (state.mode === 'auto') render();
         }
-      } catch (error) {
-        console.error('Failed to toggle pin state:', error);
-      }
+        keyElement(e.code)?.classList.add('pressed');
+      });
+      document.addEventListener('keyup', (e) => {
+        if (e.key === 'Shift') {
+          state.shiftHeld = false;
+          if (state.mode === 'auto') render();
+        }
+        keyElement(e.code)?.classList.remove('pressed');
+      });
+      window.addEventListener('blur', () => {
+        state.shiftHeld = false;
+        document.querySelectorAll('#popout-keyboard .pressed').forEach(k => k.classList.remove('pressed'));
+        if (state.mode === 'auto') render();
+      });
+
+      await setPinned(localStorage.getItem(PIN_KEY) === 'true');
+      await loadKeyboard(state.keyboardId);
     }
-    
-    
-    // Load the keyboard layout when the page loads
-    window.addEventListener('DOMContentLoaded', loadKeyboardLayout);
+
+    init();
   </script>
 </body>
 </html>

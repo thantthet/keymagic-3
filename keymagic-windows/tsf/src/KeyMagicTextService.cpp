@@ -54,6 +54,7 @@ CKeyMagicTextService::CKeyMagicTextService()
     
     m_isProcessingKey = false;
     m_forceSendInput = false;
+    m_isConfiguratorProcess = false;
     m_tsfEditUnreliable = false;
     m_lastTerminationSpaceTime = 0;
     m_isWindows10 = IsWindows10();
@@ -467,6 +468,12 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
         return S_OK;
     }
 
+    // Leave the configurator's own keys alone (see m_isConfiguratorProcess)
+    if (m_isConfiguratorProcess)
+    {
+        return S_OK;
+    }
+
     char character = MapVirtualKeyToChar(wParam, lParam);
     DEBUG_LOG_KEY(L"OnTestKeyDown", wParam, lParam, character);
 
@@ -622,6 +629,12 @@ STDAPI CKeyMagicTextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lP
     if (wParam == VK_PACKET)
     {
         DEBUG_LOG(L"VK_PACKET - skipping");
+        return S_OK;
+    }
+
+    // Leave the configurator's own keys alone (see m_isConfiguratorProcess)
+    if (m_isConfiguratorProcess)
+    {
         return S_OK;
     }
     
@@ -1527,9 +1540,23 @@ void CKeyMagicTextService::ReloadRegistrySettings()
     // Determine UseCompositionEditSession based on current process
     m_useCompositionEditSession = ShouldUseCompositionEditSession();
     m_forceSendInput = ShouldForceSendInput();
+    m_isConfiguratorProcess = IsConfiguratorProcess();
     
     // Apply settings
     UpdateSettings(defaultKeyboard);
+}
+
+// The configurator ships as keymagic.exe (keymagic-gui.exe in development
+// builds). Its WebView2 children resolve to it through GetEffectiveProcessName.
+bool CKeyMagicTextService::IsConfiguratorProcess()
+{
+    std::wstring process = ProcessDetector::GetEffectiveProcessName();
+    bool isConfigurator = process == L"keymagic.exe" || process == L"keymagic-gui.exe";
+    if (isConfigurator)
+    {
+        DEBUG_LOG(L"Configurator process, passing keys through: " + process);
+    }
+    return isConfigurator;
 }
 
 // Composition edit session determination
