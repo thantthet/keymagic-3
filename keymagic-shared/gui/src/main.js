@@ -2013,7 +2013,20 @@ async function init() {
     await updateTrayMenu();
   });
 
-  listen('add-keyboard-from-file', () => addKeyboardFromFile());
+  // Browse Keyboards asks for the file picker as it closes. Wait until it's
+  // gone: on macOS a window still closing while the picker is open comes
+  // back blank once the picker is dismissed.
+  listen('add-keyboard-from-file', async () => {
+    const { WebviewWindow } = window.__TAURI__.webviewWindow;
+    const browser = await WebviewWindow.getByLabel('keyboard-browser');
+    if (browser) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 2000);
+        browser.once('tauri://destroyed', () => { clearTimeout(timer); resolve(); });
+      });
+    }
+    addKeyboardFromFile();
+  });
   
   // Listen for open keyboard file events (when .km2 file is opened)
   listen('open-keyboard-file', async (event) => {
