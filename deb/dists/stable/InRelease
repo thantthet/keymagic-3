@@ -9,26 +9,26 @@ Version: 1.0
 Architectures: amd64 arm64
 Components: main
 Description: KeyMagic Input Method Repository
-Date: Thu, 03 Dec 2026 09:43:10 +0000
+Date: Fri, 04 Dec 2026 07:24:51 +0000
 SHA256:
- f9fc133bf3b1b4790237975a07a07da4d6e5a8500a1448314fb8ca25f30e422a 779 main/binary-amd64/Packages
- 09b3f11e50b393ba109457b9fcf826de38cfd23aa1231e2d66000e7c61b6185b 549 main/binary-amd64/Packages.gz
- a426b9f830c573fe9aab9982d57c1048495260efa7ee58177dcf17c1311aa36f 779 main/binary-arm64/Packages
- 1caee3dfa8143a0be09dc54c9eb7dacd53059a3b426f7983099296bdcd965cb8 549 main/binary-arm64/Packages.gz
+ e33664dacb2fd509175b248a0f4fa10e78b72a6b673b836189d0db85f493e7e4 779 main/binary-amd64/Packages
+ 249ce0596fc12a11d4c13e752e74fcaba26b810324ef9fb2a00f28a2115f409d 546 main/binary-amd64/Packages.gz
+ 9ee13a5ab8a624c6a283d2e53fed8a1aeb0f776b47a91a5756b674da25d579dd 779 main/binary-arm64/Packages
+ 3c1f7e1014965c02ee37b6f7206f9468185f183542c77370d0e358a90a309884 546 main/binary-arm64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQJIBAEBCgAyFiEEnqdZ8qM1Uo35QP/NzWApiYqvdFoFAmsROa8UHHNpZ25lckBr
-ZXltYWdpYy5uZXQACgkQzWApiYqvdFqQ/A/+N/MOv0IPRRZW090s8nIWQ7LmtSYC
-Jf1jHfLBcoRnqk+rv81pTafdfmiw2JJTHm7+j2SGuyIOPUjFd2I2lP5sss+eJ4wP
-kqmTArTI5bceP4QLP4DvhNwj/FsaDivRwVZU40J42GxfhZUWP92C5bNDeSGhd59w
-O7+4GHiD2J9kC7tCOVmb/peKHVKCCejT8oJAlCK5u7rzObDU9wmMuwoGcgGgyynp
-zKU+dipNCtnB+PccC+89xv8aR0uK+Xw8xp0QkZh//pUZP7ByI6eGQCKnpeFocpBl
-FpkZZyBqqF3rfACbKINGyXjmTeZ7MXwb+nPk62ygyhIh8zKwWR3eTLDekydbmDuy
-MGO199DNdr4oyWHxGQdju58LiaoUWSs7Q2qgRNYuQ2aDW/Wf/B3Obln1ahP+EL6p
-NJ7BWNnUntbR8jvNeL4TMv/41/wvco60XVVYuYLhxri6pTDu5yrvQ28QNX1il6ys
-vubUXmRnub3oyp9Cty9kRzgme2s3gA4c8InWIsqC5eWTVRIObUffcsjQ6laBbv4V
-Z2thrN4BdhlWDSk+WCpGFPtAExioq/c3PERTnQ4A2D6lwVUMbAOMQJT0IcZglYUC
-xtajmpDnJj7DFslhf6rL+5iPdMB8s3qw6HwZKs+yeSkWj+eK40q7VOIKwgD42JUI
-D/nZlUjXqpxEE/0=
-=mwiF
+iQJIBAEBCgAyFiEEnqdZ8qM1Uo35QP/NzWApiYqvdFoFAmsSasMUHHNpZ25lckBr
+ZXltYWdpYy5uZXQACgkQzWApiYqvdFqMNRAAsStKhXI3KQp59eQ37kQQ/BsEiJZS
+igyefCPT2v44dsgLfMPjiX1u4/FU4xWBDx62gaIOuUCYoxS+Ie0auiPKxhZcBlKg
+6KNxtSuUGOYPjFPBqRzeQvmA0gySzjR1kZo6G3QM66QPJAkqkLHZnL0/enztCVfB
+i8uhJ7dLSB5pu84lH8REfLO6Sc30sLgE/bBipvDimDbcjaEyFGWLkNHYKe+eDpKV
+d45PTfKxsvOF7kum+FYB4lz5cMLjaoTLATCArOr7GApiKs+79QccbzqzXqowxIH3
+ByAhxlb4hqL8VLzNr6s4zBwlMuW2YiY7t/Y+Fz5KozP4ZSZF/cmcZCmOeaYVqKQJ
+6/0hTjgPUrrhOqWnglZaXrPmkp7QkT1/9NreKrm4erqWqtJDwpj0Wk+Z8QdtR55t
+9b+23jDWeJFiCUww0iqifdjPCx0BSRijggGIO1XONWD8tQJL6gRqXvuFcNUhHUpO
+/p+1C7fXEdk06ojgsfpm3EYA+GWbSxL022h3NzlL0WnW0qSS//dNXMt5twmJOonQ
+ltLBpeZpiO24Hho74P/YIe4NlakxGS8cbpQCSnqhAJ71V5SZAuRRO9+4fuExbCgU
+zvzvEiaebz2JXVB8Yvy+VfmW3UY0AnTGxxOQF5oJPMRBXft1TMl7nI1MoixjdtdJ
+5KPLVazoNEsVcFQ=
+=/jiG
 -----END PGP SIGNATURE-----
