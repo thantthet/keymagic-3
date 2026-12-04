@@ -580,6 +580,32 @@ class KMInputController: IMKInputController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
     }
 
+    /// Stops edit checks and queued key presses, when focus leaves or the composition is
+    /// cancelled.
+    private func stopPendingWork() {
+        lastEdit = nil
+        editCheck?.cancel()
+        editCheck = nil
+        pendingFix = nil
+        ownKeyPresses.removeAll()
+        waitingSteps.removeAll()
+    }
+
+    /// Puts typed text that isn't in yet (waiting behind key presses, or marked until the next
+    /// key) into the client. Without a client, it's dropped.
+    private func flushPendingText(client: (IMKTextInput & NSObjectProtocol)?) {
+        if let client = client {
+            insertPendingText(client: client)
+            commitPendingMarked(client: client)
+        }
+        pendingText = nil
+        pendingTextWork?.cancel()
+        pendingTextWork = nil
+        pendingMarked = nil
+        pendingMarkedCommit?.cancel()
+        pendingMarkedCommit = nil
+    }
+
     private func insertPendingText(client: IMKTextInput & NSObjectProtocol) {
         guard let pending = pendingText else { return }
         pendingText = nil
@@ -1331,9 +1357,8 @@ class KMInputController: IMKInputController {
         currentBundleId = getClientBundleIdentifier(client)
         compositionIsFallback = false
         useCompositionMode = KMConfiguration.shared.shouldUseCompositionMode(for: currentBundleId)
-        lastEdit = nil
-        ownKeyPresses.removeAll()
-        waitingSteps.removeAll()
+        stopPendingWork()
+        flushPendingText(client: nil)  // the last client's went in at deactivateServer
         keydownEditor = false  // until the field shows it types keys' letters (checkLastEdit)
         pendingFix = nil
         fieldIgnoresEdits = false
@@ -1367,10 +1392,10 @@ class KMInputController: IMKInputController {
     
     override func deactivateServer(_ sender: Any!) {
         keyboardSwitcher.close(pick: false)
-        if let client = sender as? (IMKTextInput & NSObjectProtocol) {
-            insertPendingText(client: client)
-            commitPendingMarked(client: client)
-        }
+        // Stop queued key presses before flushing: focus has left this client, so nothing
+        // should post CGEvents into the newly focused app.
+        stopPendingWork()
+        flushPendingText(client: sender as? (IMKTextInput & NSObjectProtocol))
         LOG_DEBUG("Focus out")
 
         guard let client = sender as? (IMKTextInput & NSObjectProtocol) else {
@@ -1417,7 +1442,13 @@ class KMInputController: IMKInputController {
     
     override func cancelComposition() {
         LOG_DEBUG("Cancel composition")
-        if let client = client() {
+        stopPendingWork()
+        // In direct mode, text still marked or waiting behind key presses is text the user has
+        // already typed (and its backspaces may be in): put it in rather than lose it. Only a
+        // real composition is discarded.
+        let client = self.client() as (IMKTextInput & NSObjectProtocol)?
+        flushPendingText(client: client)
+        if useCompositionMode, let client = client {
             clearMarkedText(client: client)
         }
         
