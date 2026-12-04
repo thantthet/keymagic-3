@@ -3,76 +3,76 @@
   "platforms": {
     "windows": {
       "x86_64": {
-        "version": "1.0.0",
-        "releaseDate": "2026-12-03T09:42:28Z",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-04T11:48:59Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-Setup-1.0.0.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-Setup-1.2.0.exe",
         "signature": "",
-        "size": 7469760,
-        "sha256": "979fcc89b2771b0f9a67ae7656a1da0c80f87d5897f2332716a4f220e1072a9f"
+        "size": 7595072,
+        "sha256": "e583bb8c46c84103385b37709b62e5bb1b8c1ea8dae2803a588fbb315517064e"
       },
       "aarch64": {
-        "version": "1.0.0",
-        "releaseDate": "2026-12-03T09:42:28Z",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-04T11:48:59Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-Setup-1.0.0.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-Setup-1.2.0.exe",
         "signature": "",
-        "size": 7469760,
-        "sha256": "979fcc89b2771b0f9a67ae7656a1da0c80f87d5897f2332716a4f220e1072a9f"
+        "size": 7595072,
+        "sha256": "e583bb8c46c84103385b37709b62e5bb1b8c1ea8dae2803a588fbb315517064e"
       }
     },
     "macos": {
       "x86_64": {
-        "version": "1.0.0",
-        "releaseDate": "2026-12-03T09:42:28Z",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-04T11:48:59Z",
         "minimumSystemVersion": "10.15",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-1.0.0.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-1.2.0.dmg",
         "signature": "",
-        "size": 9779131,
-        "sha256": "17153e5a0668204db4a6804bfad9147c2181598b848a8d1070cc78d25977ceb1"
+        "size": 10038396,
+        "sha256": "ea4413d86f9138e1850ac845d3b582a20d8da9169d9bea825fc93355085e1706"
       },
       "aarch64": {
-        "version": "1.0.0",
-        "releaseDate": "2026-12-03T09:42:28Z",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-04T11:48:59Z",
         "minimumSystemVersion": "11.0",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/KeyMagic3-1.0.0.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-1.2.0.dmg",
         "signature": "",
-        "size": 9779131,
-        "sha256": "17153e5a0668204db4a6804bfad9147c2181598b848a8d1070cc78d25977ceb1"
+        "size": 10038396,
+        "sha256": "ea4413d86f9138e1850ac845d3b582a20d8da9169d9bea825fc93355085e1706"
       }
     },
     "linux": {
       "aarch64": {
-        "version": "1.0.0",
-        "releaseDate": "2026-12-03T09:42:28Z",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-04T11:48:59Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3-1.0.0-1.aarch64.rpm",
-            "size": 5634080,
-            "sha256": "4f9ff1a7004419cd6cbee464e219e4d6dc7be4b177ab07ccf9f09fbe52cb333f"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3-1.2.0-1.aarch64.rpm",
+            "size": 5710029,
+            "sha256": "01040cfeaac670ba3b8cb947d0af63dd73ee7f9288edfedf20dc9b711c3fae68"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3_1.0.0_arm64.deb",
-            "size": 4841150,
-            "sha256": "d0cd55350f3a81fc8d8a1066386fde8f664a0884dff7e4185e76c37c00ba9d91"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3_1.2.0_arm64.deb",
+            "size": 4926224,
+            "sha256": "fefe71139bef02ab05f0d4e452485969484c89ad191fb72fd5dc76ffb94cb83f"
           }
         }
       },
       "x86_64": {
-        "version": "1.0.0",
-        "releaseDate": "2026-12-03T09:42:28Z",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-04T11:48:59Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3-1.0.0-1.x86_64.rpm",
-            "size": 4710596,
-            "sha256": "56464cdde48b4d65295440b9408a9f1428bb49c43e8a834b963ec9c570063ba2"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3-1.2.0-1.x86_64.rpm",
+            "size": 4783205,
+            "sha256": "9efa1418d94431632fc19c774e807941591cc8889ac8b5d92540b9ede705306e"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.0.0/keymagic3_1.0.0_amd64.deb",
-            "size": 4441390,
-            "sha256": "aba5caf494973f7d3f08255933056234efbb7ca19238068d5e6b3b066483150d"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3_1.2.0_amd64.deb",
+            "size": 4507040,
+            "sha256": "b6ea6c14c45501fa1f23aa54f48f77534493603a34568e363979805a3d398e05"
           }
         }
       }
@@ -90,6 +90,12 @@
     },
     "1.0.0": {
       "en": "## KeyMagic 3 is out of beta 🎉\r\n\r\nVersion 1.0 brings a redesigned KeyMagic app on every system, and KeyMagic now checks for updates by itself.\r\n\r\n**All Platforms**\r\n- **A redesigned KeyMagic app**\r\n  - Keyboards are a list with a detail pane that shows each keyboard's hotkey as key caps, its layout and its file. A Try it field lets you type with a keyboard without switching input sources.\r\n  - A full-width layout view, a pop-out layout window, and printing a layout or saving it as a PDF.\r\n  - Settings is one page of grouped sections.\r\n  - Create Keyboard opens around a script: drop a .kms file on the page, or start from a template. The format guide is one click away.\r\n  - The About page links to the setup guide, the website, the source code, the issue tracker and the format guide.\r\n  - A new guide to turning KeyMagic on as an input method, with pictures for each system.\r\n  - New Add Keyboards, Add an App, hotkey and update windows. Confirmations such as removing a keyboard use the system's own alerts.\r\n  - The app follows the system's light or dark appearance.\r\n- **Automatic update checks**\r\n  - KeyMagic checks for a new version once a day, even when the app is closed, and shows a window only when there is one. Turn it off under Settings → Check for updates automatically.\r\n\r\n**macOS**\r\n- The input method setup window is redesigned.\r\n- The input method leaves keys alone in the KeyMagic app, so the Try it field types with the keyboard you're trying.\r\n\r\n**Windows**\r\n- The window uses Mica behind the title bar and sidebar on Windows 11.\r\n- The tray icon's keyboard preview is redesigned on acrylic. It is sharp on high-DPI screens and stays above the taskbar.\r\n\r\n**Linux**\r\n- The setup steps match GNOME's Add Input Source dialog.\r\n- The .deb package installs its files owned by root.\r\n"
+    },
+    "1.1.0": {
+      "en": "## Switch keyboards with a hotkey, and install keyboards from the collection\n\nVersion 1.1 adds hotkeys that switch to the next or previous keyboard, with a keyboard list while you hold them, like the system's own input switcher. You can also browse and install keyboards from the KeyMagic keyboard collection without leaving the app.\n\n**All Platforms**\n- **Next and previous keyboard hotkeys**\n  - Settings has a new Hotkeys section with Next keyboard and Previous keyboard. Both are off until you set a shortcut, and they take any shortcut a keyboard's own hotkey can use.\n  - A quick press switches to the next or previous keyboard, in the same name order as your keyboard list.\n  - Keep holding the modifiers to see the keyboard list. Each tap moves to the next keyboard. Let go to stay on it, or press Esc to go back to the keyboard you started from.\n  - The keyboard you switch to is shown with its icon, just below the text cursor when its position is known, otherwise in the middle of the screen.\n  - Don't want it? Turn off Settings → Hotkeys → Show the keyboard when switching.\n- **Browse Keyboards**\n  - The Add button on the Keyboards page opens Browse Keyboards, which lists the keyboards in the KeyMagic keyboard collection, with search and language filters.\n  - Each keyboard's file is checked before it is installed. If you have an older version of a keyboard, it is offered as Replace, which keeps its hotkey and settings.\n  - Add from File… still opens a file from your computer.\n  - Browse Keyboards and Create Keyboard link to the steps for sharing your own keyboard in the collection.\n- **Removing the old KeyMagic**\n  - If the old KeyMagic is still installed, KeyMagic 3 offers to remove it. Your old keyboard files are left alone.\n- The bundled ZawCode keyboard has its own icon.\n- The Add an App window no longer freezes while it lists running apps. On macOS it opens about 25 times faster.\n- The right-click menu no longer offers Inspect Element.\n\n**macOS**\n- The input menu has Next Keyboard and Previous Keyboard.\n- The notice shown after switching keyboards is now a panel like the system's own, in place of a notification banner that recent versions of macOS didn't always show.\n- The KeyMagic app offers to remove KeyMagic 1.x from Input Methods.\n- Fixed the input method install messages showing raw formatting tags.\n- Fixed a blank Browse Keyboards window coming back after Add from File.\n\n**Windows**\n- Setup offers to uninstall KeyMagic 2 when it finds it. Updates never ask.\n- The keyboard switch notice and the keyboard list are drawn on acrylic on Windows 11.\n- Setting a keyboard's hotkey to Use default, or clearing it, now takes effect right away.\n\n**Linux**\n- The keyboard list appears in the IBus candidate popup.\n- The KeyMagic app offers to remove the old IBus KeyMagic engine and its keyboard packages.\n- Release builds no longer write what you type to the log.\n\n**Verifying downloads**\n- Every release file now has a GitHub build attestation. Check a download with `gh attestation verify <file> --repo thantthet/keymagic-3`. See [Verifying Releases](https://github.com/thantthet/keymagic-3/blob/master/docs/VERIFYING_RELEASES.md).\n\n## Download\n\nGet KeyMagic 1.1 for Windows, macOS or Linux from [keymagic.net/downloads](https://keymagic.net/downloads)."
+    },
+    "1.2.0": {
+      "en": "## Type in Google Keep, Docs and Sheets on macOS\n\nVersion 1.2 fixes typing on macOS in web editors that handle keys their own way: Google Keep, Google Docs and Google Sheets, in Chrome-based browsers such as Chrome and Brave, and in Safari.\n\n**macOS**\n- **Google Keep**: typing no longer leaves Latin letters (such as \"t\" for အ) in place of the Myanmar text, and corrections such as ၇က် to ရက် are applied.\n- **Google Docs**: Docs doesn't accept the edits KeyMagic normally makes, so KeyMagic notices this and switches Docs to composition mode, with the text underlined until it is committed. Docs works this way for a couple of minutes after you leave it, since it refocuses its input often.\n- **Google Sheets**: typing into a cell opens it for editing, including text that starts with an invisible character such as ZWNJ.\n- **New setting: Type with key presses where needed** (Settings → Typing, off by default)\n  - In editors like Docs that don't accept KeyMagic's edits, KeyMagic sends real key presses instead of using composition mode, the way it already works on Windows. Text goes straight in, without an underline.\n  - It needs permission to control the keyboard. Turn on KeyMagic3-Server in System Settings → Privacy & Security → Accessibility (Device Control and Data Access on macOS 27). KeyMagic never asks for this while you type. The setting shows when it isn't allowed yet, with a button that opens System Settings.\n- Text typed quickly, or typed just before you click elsewhere or switch apps, is no longer lost or doubled in these editors.\n\n**Known limitation**\n- In Safari, spreadsheet grids that only start editing on a plain key press (such as jspreadsheet) need a double-click on the cell before you type. Google Sheets isn't affected.\n\n## Download\n\nGet KeyMagic 1.2 for Windows, macOS or Linux from [keymagic.net/downloads](https://keymagic.net/downloads).\n"
     }
   }
 }
