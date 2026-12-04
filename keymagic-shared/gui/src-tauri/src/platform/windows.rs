@@ -19,6 +19,8 @@ use std::os::windows::ffi::OsStrExt;
 const KEYMAGIC_ROOT: &str = r"Software\KeyMagic";
 const KEYBOARDS_KEY: &str = r"Software\KeyMagic\Keyboards";
 const SETTINGS_KEY: &str = r"Software\KeyMagic\Settings";
+const NEXT_KEYBOARD_HOTKEY_VALUE: &str = "NextKeyboardHotkey";
+const PREVIOUS_KEYBOARD_HOTKEY_VALUE: &str = "PreviousKeyboardHotkey";
 
 // Registry value names
 const DEFAULT_KEYBOARD_VALUE: &str = "DefaultKeyboard";
@@ -231,6 +233,8 @@ impl WindowsBackend {
                 last_update_check: None,
                 last_scanned_version: None,
                 update_remind_after: None,
+                next_keyboard_hotkey: None,
+                previous_keyboard_hotkey: None,
             },
             keyboards: KeyboardsConfig {
                 active: None,
@@ -297,6 +301,14 @@ impl Platform for WindowsBackend {
             
             if let Ok(last_scanned) = settings_key.get_value::<String, _>("LastScannedVersion") {
                 config.general.last_scanned_version = Some(last_scanned);
+            }
+
+            if let Ok(next) = settings_key.get_value::<String, _>(NEXT_KEYBOARD_HOTKEY_VALUE) {
+                config.general.next_keyboard_hotkey = Some(next).filter(|h| !h.is_empty());
+            }
+
+            if let Ok(previous) = settings_key.get_value::<String, _>(PREVIOUS_KEYBOARD_HOTKEY_VALUE) {
+                config.general.previous_keyboard_hotkey = Some(previous).filter(|h| !h.is_empty());
             }
             
             // Active keyboard is stored with DefaultKeyboard name
@@ -395,6 +407,19 @@ impl Platform for WindowsBackend {
         if let Some(ref last_scanned) = config.general.last_scanned_version {
             settings_key.set_value("LastScannedVersion", last_scanned)?;
         }
+
+        // The text service reads these when it registers its hotkeys.
+        for (name, value) in [
+            (NEXT_KEYBOARD_HOTKEY_VALUE, &config.general.next_keyboard_hotkey),
+            (PREVIOUS_KEYBOARD_HOTKEY_VALUE, &config.general.previous_keyboard_hotkey),
+        ] {
+            match value.as_deref().filter(|h| !h.is_empty()) {
+                Some(hotkey) => settings_key.set_value(name, &hotkey)?,
+                None => {
+                    let _ = settings_key.delete_value(name);
+                }
+            }
+        }
         
         // Active keyboard uses DefaultKeyboard name
         if let Some(ref active) = config.keyboards.active {
@@ -451,8 +476,13 @@ impl Platform for WindowsBackend {
             kb_key.set_value(KEYBOARD_HASH_VALUE, &keyboard.hash)?;
             kb_key.set_value(KEYBOARD_ENABLED_VALUE, &(keyboard.enabled as u32))?;
             
-            if let Some(ref hotkey) = keyboard.hotkey {
-                kb_key.set_value(KEYBOARD_HOTKEY_VALUE, hotkey)?;
+            // No value: use the keyboard file's own hotkey. An empty value:
+            // no hotkey.
+            match keyboard.hotkey {
+                Some(ref hotkey) => kb_key.set_value(KEYBOARD_HOTKEY_VALUE, hotkey)?,
+                None => {
+                    let _ = kb_key.delete_value(KEYBOARD_HOTKEY_VALUE);
+                }
             }
         }
         
@@ -503,6 +533,10 @@ impl Platform for WindowsBackend {
         Ok(keyboards)
     }
     
+    fn notify_settings_changed(&self) -> Result<()> {
+        notify_registry_change()
+    }
+
     fn notify_ime_update(&self, keyboard_id: &str) -> Result<()> {
         // Update the active keyboard in Settings
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);

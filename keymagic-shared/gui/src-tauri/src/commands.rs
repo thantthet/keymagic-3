@@ -621,6 +621,57 @@ pub fn set_auto_update_check(state: State<AppState>, enabled: bool) -> Result<()
         .map_err(|e| e.to_string())
 }
 
+/// Hotkeys that switch to the next or previous keyboard. Both are off
+/// until the person sets them.
+#[derive(Debug, Serialize)]
+pub struct CycleHotkeys {
+    pub next: Option<String>,
+    pub next_display: Option<String>,
+    pub previous: Option<String>,
+    pub previous_display: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_cycle_hotkeys(state: State<AppState>) -> Result<CycleHotkeys, String> {
+    let platform = state.get_platform();
+    let config = platform.load_config().map_err(|e| e.to_string())?;
+    let display = |h: &Option<String>| {
+        h.as_deref()
+            .filter(|h| !h.is_empty())
+            .map(|h| platform.normalize_hotkey_for_display(h))
+    };
+    Ok(CycleHotkeys {
+        next_display: display(&config.general.next_keyboard_hotkey),
+        previous_display: display(&config.general.previous_keyboard_hotkey),
+        next: config.general.next_keyboard_hotkey.filter(|h| !h.is_empty()),
+        previous: config.general.previous_keyboard_hotkey.filter(|h| !h.is_empty()),
+    })
+}
+
+/// Set the next ("next") or previous ("previous") keyboard hotkey; None or
+/// "" turns it off.
+#[tauri::command]
+pub fn set_cycle_hotkey(
+    app: AppHandle,
+    state: State<AppState>,
+    direction: String,
+    hotkey: Option<String>,
+) -> Result<(), String> {
+    let hotkey = hotkey.filter(|h| !h.trim().is_empty());
+    if let Some(ref h) = hotkey {
+        validate_hotkey(app, h.clone())?;
+    }
+    let platform = state.get_platform();
+    let mut config = platform.load_config().map_err(|e| e.to_string())?;
+    match direction.as_str() {
+        "next" => config.general.next_keyboard_hotkey = hotkey,
+        "previous" => config.general.previous_keyboard_hotkey = hotkey,
+        other => return Err(format!("Unknown direction: {other}")),
+    }
+    platform.save_config(&config).map_err(|e| e.to_string())?;
+    platform.notify_settings_changed().map_err(|e| e.to_string())
+}
+
 // Process management (Windows-specific, but we'll make it work cross-platform)
 #[tauri::command]
 pub fn run_command(command: String, args: Vec<String>) -> Result<(), String> {

@@ -66,5 +66,6 @@ extern void keymagic_km2_free(Km2FileHandle* handle);
 extern char* keymagic_km2_get_name(Km2FileHandle* handle);
 extern char* keymagic_km2_get_description(Km2FileHandle* handle);
 extern char* keymagic_km2_get_hotkey(Km2FileHandle* handle);
+extern size_t keymagic_km2_get_icon_data(Km2FileHandle* handle, uint8_t* buffer, size_t buffer_size);
 
 #endif /* KeyMagic_Bridging_Header_h */

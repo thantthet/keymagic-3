@@ -99,6 +99,8 @@ impl KeyboardManager {
                     last_update_check: None,
                     last_scanned_version: None,
                     update_remind_after: None,
+                    next_keyboard_hotkey: None,
+                    previous_keyboard_hotkey: None,
                 },
                 keyboards: crate::platform::KeyboardsConfig {
                     active: None,
@@ -550,6 +552,9 @@ impl KeyboardManager {
                 enabled: kb.enabled,
             })
             .collect();
+        // Keep a stable order, by name like the keyboard list, so input
+        // method menus and next/previous switching follow it.
+        config.keyboards.installed.sort_by_key(|kb| (kb.name.to_lowercase(), kb.id.clone()));
         
         self.platform.save_config(&config)?;
         Ok(())

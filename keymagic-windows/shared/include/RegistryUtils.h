@@ -177,7 +177,7 @@ inline bool ReadKeyboardInfo(HKEY hKeyboardsKey, const std::wstring& keyboardId,
     
     // Read hotkey - note: the special logic for reading from KM2 file
     // should be handled by the caller if needed
-    ReadRegistryString(hSubKey, L"Hotkey", info.hotkey);
+    info.hasHotkey = ReadRegistryString(hSubKey, L"Hotkey", info.hotkey);
     
     // Read enabled state (default to true if not present)
     DWORD enabled = 1;

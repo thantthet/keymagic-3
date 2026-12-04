@@ -197,6 +197,8 @@ pub fn run() {
             imk_installer::uninstall_imk_bundle,
             #[cfg(target_os = "macos")]
             imk_installer::open_input_sources_settings,
+            commands::get_cycle_hotkeys,
+            commands::set_cycle_hotkey,
             legacy_keymagic::find_legacy_keymagic,
             legacy_keymagic::remove_legacy_keymagic,
             #[cfg(target_os = "linux")]

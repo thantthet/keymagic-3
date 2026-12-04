@@ -32,6 +32,8 @@ typedef struct {
     gchar* last_update_check;           /* ISO 8601 timestamp or NULL */
     gchar* last_scanned_version;        /* Last scanned app version or NULL */
     gchar* update_remind_after;         /* ISO 8601 timestamp or NULL */
+    gchar* next_keyboard_hotkey;        /* Hotkey for the next keyboard, NULL or "" = off */
+    gchar* previous_keyboard_hotkey;    /* Hotkey for the previous keyboard, NULL or "" = off */
     
     /* Keyboard settings */
     gchar* active_keyboard;             /* keyboards.active - ID of current keyboard */

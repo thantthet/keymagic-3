@@ -173,6 +173,29 @@
             </div>
           </section>
 
+          <!-- Switching keyboards by hotkey -->
+          <section class="settings-group">
+            <h2>Hotkeys</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Next keyboard</div>
+                  <div class="settings-row-sub">Switch to the next keyboard in your list while typing with KeyMagic</div>
+                </div>
+                <div class="settings-hotkey" id="next-keyboard-hotkey"><span class="kb-muted">Off</span></div>
+                <button class="btn btn-secondary" onclick="configureCycleHotkey('next')">Change</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Previous keyboard</div>
+                  <div class="settings-row-sub">Switch to the previous keyboard in your list</div>
+                </div>
+                <div class="settings-hotkey" id="previous-keyboard-hotkey"><span class="kb-muted">Off</span></div>
+                <button class="btn btn-secondary" onclick="configureCycleHotkey('previous')">Change</button>
+              </div>
+            </div>
+          </section>
+
           <!-- macOS: input method component -->
           <section class="settings-group" data-os="macos">
             <h2>Input Method</h2>

@@ -58,6 +58,8 @@ target_link_libraries(KeyMagicTSF PRIVATE
     userenv     # User environment
     ntdll       # NT functions
     gdi32       # Graphics Device Interface for HUD
+    gdiplus     # HUD drawing
+    dwmapi      # HUD acrylic and rounded corners
     shlwapi     # Path functions
     psapi       # Process information
     bcrypt      # Rust std: random numbers

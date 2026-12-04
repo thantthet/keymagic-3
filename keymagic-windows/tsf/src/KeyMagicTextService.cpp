@@ -18,6 +18,10 @@
 #include <locale>
 #include <vector>
 #include <algorithm>
+
+// Preserved-key IDs for the next/previous keyboard hotkeys
+#define NEXT_KEYBOARD_ID L"\x01next"
+#define PREVIOUS_KEYBOARD_ID L"\x01previous"
 #include <tlhelp32.h>
 #include <functional>
 #include <shlobj.h>
@@ -239,6 +243,8 @@ STDAPI CKeyMagicTextService::ActivateEx(ITfThreadMgr *ptim, TfClientId tid, DWOR
 STDAPI CKeyMagicTextService::Deactivate()
 {
     EnterCriticalSection(&m_cs);
+
+    SwitcherClose(false);
     
     // Unregister preserved keys
     UnregisterPreservedKeys();
@@ -434,6 +440,13 @@ STDAPI CKeyMagicTextService::OnSetFocus(BOOL fForeground)
     DEBUG_LOG_FUNC();
     
     m_bIsActiveInputProcessor = fForeground ? true : false;
+
+    if (!fForeground)
+    {
+        EnterCriticalSection(&m_cs);
+        SwitcherClose(false);
+        LeaveCriticalSection(&m_cs);
+    }
     
     if (fForeground)
     {
@@ -471,6 +484,14 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
     // Leave the configurator's own keys alone (see m_isConfiguratorProcess)
     if (m_isConfiguratorProcess)
     {
+        return S_OK;
+    }
+
+    // While the keyboard list is open, Esc closes it and any other key picks
+    // the highlighted keyboard before being typed.
+    if (SwitcherOnKeyDown(wParam))
+    {
+        *pfEaten = TRUE;
         return S_OK;
     }
 
@@ -625,6 +646,21 @@ STDAPI CKeyMagicTextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lP
 
     *pfEaten = FALSE;
 
+    // Some apps send keys here without OnTestKeyDown first, so the keyboard
+    // list is handled in both. The Esc that closed it isn't typed.
+    if (m_switcherAteEscape && wParam == VK_ESCAPE)
+    {
+        m_switcherAteEscape = false;
+        *pfEaten = TRUE;
+        return S_OK;
+    }
+    if (SwitcherOnKeyDown(wParam))
+    {
+        m_switcherAteEscape = false;
+        *pfEaten = TRUE;
+        return S_OK;
+    }
+
     // Skip if vk is VK_PACKET
     if (wParam == VK_PACKET)
     {
@@ -756,6 +792,15 @@ STDAPI CKeyMagicTextService::OnTestKeyUp(ITfContext *pic, WPARAM wParam, LPARAM 
         return E_INVALIDARG;
 
     *pfEaten = FALSE;
+
+    // Releasing the keyboard list's modifiers picks the highlighted keyboard.
+    // Handled here, without eating the key, so the app still sees it go up.
+    if (!m_switcherIds.empty())
+    {
+        EnterCriticalSection(&m_cs);
+        SwitcherOnKeyUp(wParam);
+        LeaveCriticalSection(&m_cs);
+    }
     return S_OK;
 }
 
@@ -765,6 +810,14 @@ STDAPI CKeyMagicTextService::OnKeyUp(ITfContext *pic, WPARAM wParam, LPARAM lPar
         return E_INVALIDARG;
 
     *pfEaten = FALSE;
+
+    // Some apps send key-ups here without OnTestKeyUp first
+    if (!m_switcherIds.empty())
+    {
+        EnterCriticalSection(&m_cs);
+        SwitcherOnKeyUp(wParam);
+        LeaveCriticalSection(&m_cs);
+    }
     return S_OK;
 }
 
@@ -782,32 +835,29 @@ STDAPI CKeyMagicTextService::OnPreservedKey(ITfContext *pic, REFGUID rguid, BOOL
     {
         if (IsEqualGUID(rguid, preservedKey.guid))
         {
-            DEBUG_LOG(L"Preserved key triggered for keyboard: " + preservedKey.keyboardId);
-            
-            // NOTE: We don't update registry here because TIP might run in containerized hosts
-            // The tray manager will update the registry and signal the global event
-            
-            // Reload the keyboard
-            LoadKeyboardByID(preservedKey.keyboardId);
-            
-            // Show HUD notification
-            // Get keyboard display name from registry using shared utility
-            std::wstring displayName = preservedKey.keyboardId;
-            KeyboardInfo kbInfo;
-            if (RegistryUtils::GetKeyboardInfoById(preservedKey.keyboardId, kbInfo))
+            // Where to show the notice or the keyboard list
+            m_hasCaret = GetCaretRect(pic, &m_caretRect);
+
+            // Next/previous keyboard hotkeys: with modifiers held they open
+            // the keyboard list; otherwise they switch straight away.
+            std::wstring keyboardId = preservedKey.keyboardId;
+            if (keyboardId == NEXT_KEYBOARD_ID || keyboardId == PREVIOUS_KEYBOARD_ID)
             {
-                if (!kbInfo.name.empty())
+                int step = keyboardId == NEXT_KEYBOARD_ID ? 1 : -1;
+                UINT modifiers = preservedKey.tfKey.uModifiers & (TF_MOD_ALT | TF_MOD_CONTROL | TF_MOD_SHIFT);
+                if (modifiers != 0)
                 {
-                    displayName = kbInfo.name;
+                    SwitcherStep(step, modifiers);
+                    *pfEaten = TRUE;
+                    break;
                 }
+                keyboardId = KeyboardInOrder(step);
             }
-            
-            KeyMagicHUD::GetInstance().ShowKeyboard(displayName);
-            
-            // Notify tray manager about the keyboard change
-            // The tray manager will update the registry and signal the global event
-            NotifyTrayManagerKeyboardChange();
-            
+            if (keyboardId.empty())
+                break;
+
+            DEBUG_LOG(L"Preserved key triggered for keyboard: " + keyboardId);
+            SwitchToKeyboard(keyboardId);
             *pfEaten = TRUE;
             break;
         }
@@ -992,10 +1042,10 @@ HRESULT CKeyMagicTextService::RegisterPreservedKeys()
         std::wstring hotkeyToUse;
         bool hotkeyFromKM2 = false;
 
-        // Check if keyboard has a hotkey configured
-        if (!keyboard.hotkey.empty())
+        // A Hotkey value in the registry is the user's choice; empty means
+        // they turned it off. No value means use the KM2 file's hotkey.
+        if (keyboard.hasHotkey)
         {
-            // Hotkey explicitly set in registry
             hotkeyToUse = keyboard.hotkey;
             DEBUG_LOG(L"Using hotkey from registry for keyboard " + keyboard.id + L": " + hotkeyToUse);
         }
@@ -1044,7 +1094,319 @@ HRESULT CKeyMagicTextService::RegisterPreservedKeys()
             DEBUG_LOG(L"No hotkey registered for keyboard: " + keyboard.id + L" (disabled or not configured)");
         }
     }
+
+    // Next/previous keyboard hotkeys, off unless set. A keyboard's own hotkey
+    // wins if both use the same keys.
+    const struct { const wchar_t* setting; const wchar_t* id; } cycleHotkeys[] = {
+        { L"NextKeyboardHotkey", NEXT_KEYBOARD_ID },
+        { L"PreviousKeyboardHotkey", PREVIOUS_KEYBOARD_ID },
+    };
+    for (const auto& cycle : cycleHotkeys)
+    {
+        std::wstring hotkey;
+        if (!RegistryUtils::ReadKeyMagicSetting(cycle.setting, hotkey) || hotkey.empty())
+            continue;
+
+        TF_PRESERVEDKEY tfKey;
+        if (FAILED(ParseHotkeyString(hotkey, tfKey)))
+        {
+            DEBUG_LOG(std::wstring(L"Couldn't parse ") + cycle.setting + L": " + hotkey);
+            continue;
+        }
+        bool taken = std::any_of(m_preservedKeys.begin(), m_preservedKeys.end(),
+            [&](const PreservedKeyInfo& existing) {
+                return existing.tfKey.uVKey == tfKey.uVKey && existing.tfKey.uModifiers == tfKey.uModifiers;
+            });
+        if (taken)
+            continue;
+
+        GUID guid = GenerateGuidForKeyboard(cycle.id);
+        if (SUCCEEDED(m_pKeystrokeMgr->PreserveKey(m_tfClientId, guid, &tfKey, nullptr, 0)))
+        {
+            PreservedKeyInfo info;
+            info.keyboardId = cycle.id;
+            info.tfKey = tfKey;
+            info.guid = guid;
+            m_preservedKeys.push_back(info);
+            DEBUG_LOG(std::wstring(L"Registered ") + cycle.setting + L": " + hotkey);
+        }
+    }
     return S_OK;
+}
+
+// The enabled keyboard `step` places from the current one, in name order like
+// the keyboard list in the KeyMagic app, wrapping around at either end.
+namespace
+{
+    // Read-only edit session that asks the app for the screen rectangle of
+    // the current selection (the text cursor).
+    class CCaretEditSession : public ITfEditSession
+    {
+    public:
+        CCaretEditSession(ITfContext* pContext) : m_cRef(1), m_pContext(pContext), m_found(false), m_rect{} {}
+        STDMETHODIMP QueryInterface(REFIID riid, void** ppv)
+        {
+            if (riid == IID_IUnknown || riid == IID_ITfEditSession) { *ppv = this; AddRef(); return S_OK; }
+            *ppv = nullptr;
+            return E_NOINTERFACE;
+        }
+        STDMETHODIMP_(ULONG) AddRef() { return InterlockedIncrement(&m_cRef); }
+        STDMETHODIMP_(ULONG) Release()
+        {
+            LONG c = InterlockedDecrement(&m_cRef);
+            if (c == 0) delete this;
+            return c;
+        }
+        STDMETHODIMP DoEditSession(TfEditCookie ec)
+        {
+            TF_SELECTION selection = {};
+            ULONG fetched = 0;
+            if (FAILED(m_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || fetched == 0)
+                return S_OK;
+            ITfContextView* pView = nullptr;
+            if (SUCCEEDED(m_pContext->GetActiveView(&pView)) && pView)
+            {
+                BOOL clipped = FALSE;
+                if (SUCCEEDED(pView->GetTextExt(ec, selection.range, &m_rect, &clipped)))
+                    m_found = true;
+                pView->Release();
+            }
+            selection.range->Release();
+            return S_OK;
+        }
+        bool m_found;
+        RECT m_rect;
+    private:
+        LONG m_cRef;
+        ITfContext* m_pContext;
+    };
+
+    // A cursor rectangle worth placing things by: some height, on a monitor,
+    // and not the screen's top-left corner (what some apps report when they
+    // don't know).
+    bool UsableCaret(const RECT& rc)
+    {
+        if (rc.bottom - rc.top <= 0 || (rc.left == 0 && rc.top == 0))
+            return false;
+        return MonitorFromRect(&rc, MONITOR_DEFAULTTONULL) != nullptr;
+    }
+}
+
+// The text cursor's screen rectangle: from TSF if the app supports it, else
+// the classic caret of the focused window.
+bool CKeyMagicTextService::GetCaretRect(ITfContext* pic, RECT* rect)
+{
+    if (pic)
+    {
+        CCaretEditSession* pSession = new CCaretEditSession(pic);
+        HRESULT hrSession = E_FAIL;
+        if (SUCCEEDED(pic->RequestEditSession(m_tfClientId, pSession, TF_ES_SYNC | TF_ES_READ, &hrSession)) &&
+            SUCCEEDED(hrSession) && pSession->m_found && UsableCaret(pSession->m_rect))
+        {
+            *rect = pSession->m_rect;
+            // Selection rectangles can be zero-width; give the caret a width
+            if (rect->right <= rect->left) rect->right = rect->left + 1;
+            pSession->Release();
+            return true;
+        }
+        pSession->Release();
+    }
+
+    GUITHREADINFO info = {};
+    info.cbSize = sizeof(info);
+    if (GetGUIThreadInfo(0, &info) && info.hwndCaret)
+    {
+        RECT rc = info.rcCaret;
+        MapWindowPoints(info.hwndCaret, nullptr, reinterpret_cast<POINT*>(&rc), 2);
+        if (UsableCaret(rc))
+        {
+            *rect = rc;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Load a keyboard, show its name, and tell the tray manager, which updates
+// the registry (the text service may run in containerized hosts and doesn't
+// write it).
+void CKeyMagicTextService::SwitchToKeyboard(const std::wstring& keyboardId)
+{
+    LoadKeyboardByID(keyboardId);
+
+    std::wstring displayName = keyboardId;
+    std::vector<BYTE> icon;
+    KeyboardInfo kbInfo;
+    if (RegistryUtils::GetKeyboardInfoById(keyboardId, kbInfo))
+    {
+        if (!kbInfo.name.empty())
+            displayName = kbInfo.name;
+        icon = KeyMagicUtils::LoadIconDataFromKm2(kbInfo.path);
+    }
+    KeyMagicHUD::GetInstance().ShowKeyboard(displayName, icon, m_hasCaret ? &m_caretRect : nullptr);
+
+    NotifyTrayManagerKeyboardChange();
+}
+
+// Enabled keyboards in name order, like the keyboard list in the KeyMagic app.
+std::vector<KeyboardInfo> CKeyMagicTextService::KeyboardsInOrder()
+{
+    std::vector<KeyboardInfo> keyboards = RegistryUtils::GetInstalledKeyboards();
+    keyboards.erase(std::remove_if(keyboards.begin(), keyboards.end(),
+        [](const KeyboardInfo& k) { return !k.enabled; }), keyboards.end());
+    std::sort(keyboards.begin(), keyboards.end(), [](const KeyboardInfo& a, const KeyboardInfo& b) {
+        const std::wstring& an = a.name.empty() ? a.id : a.name;
+        const std::wstring& bn = b.name.empty() ? b.id : b.name;
+        int order = CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE,
+            an.c_str(), -1, bn.c_str(), -1, nullptr, nullptr, 0);
+        return order == CSTR_EQUAL ? a.id < b.id : order == CSTR_LESS_THAN;
+    });
+    return keyboards;
+}
+
+// Open the keyboard list (highlighting the next or previous keyboard), or move
+// the highlight if it's open.
+void CKeyMagicTextService::SwitcherStep(int step, UINT modifiers)
+{
+    if (m_switcherIds.empty())
+    {
+        std::vector<KeyboardInfo> keyboards = KeyboardsInOrder();
+        if (keyboards.empty())
+            return;
+        m_switcherIndex = step > 0 ? -1 : static_cast<int>(keyboards.size());
+        for (size_t i = 0; i < keyboards.size(); i++)
+        {
+            m_switcherIds.push_back(keyboards[i].id);
+            m_switcherNames.push_back(keyboards[i].name.empty() ? keyboards[i].id : keyboards[i].name);
+            m_switcherIcons.push_back(KeyMagicUtils::LoadIconDataFromKm2(keyboards[i].path));
+            if (keyboards[i].id == m_currentKeyboardId)
+                m_switcherIndex = static_cast<int>(i);
+        }
+        m_switcherModifiers = modifiers;
+        m_switcherOrigin = m_currentKeyboardId;
+    }
+    int count = static_cast<int>(m_switcherIds.size());
+    m_switcherIndex = ((m_switcherIndex + step) % count + count) % count;
+    DEBUG_LOG(L"Keyboard list: highlight " + m_switcherIds[m_switcherIndex]);
+
+    // Switch right away; the list (shown after a short delay while the
+    // modifiers are held) only shows where you are.
+    LoadKeyboardByID(m_switcherIds[m_switcherIndex]);
+    NotifyTrayManagerKeyboardChange();
+    KeyMagicHUD::GetInstance().ShowList(m_switcherNames, m_switcherIcons, m_switcherIndex,
+                                        m_hasCaret ? &m_caretRect : nullptr);
+}
+
+// Close the keyboard list; with pick, switch to the highlighted keyboard.
+void CKeyMagicTextService::SwitcherClose(bool pick, bool revert)
+{
+    if (m_switcherIds.empty())
+        return;
+    std::wstring target;
+    if (pick && m_switcherIndex >= 0 && m_switcherIndex < static_cast<int>(m_switcherIds.size()))
+        target = m_switcherIds[m_switcherIndex];
+    m_switcherIds.clear();
+    m_switcherNames.clear();
+    m_switcherIcons.clear();
+    KeyMagicHUD::GetInstance().HideList(!target.empty());
+    if (!target.empty())
+    {
+        // Already switched on the key press; this shows the notice when the
+        // list never appeared (the notice window skips it otherwise).
+        SwitchToKeyboard(target);
+    }
+    else if (revert && !m_switcherOrigin.empty() && m_switcherOrigin != m_currentKeyboardId)
+    {
+        // Esc: back to the keyboard from before the first press
+        LoadKeyboardByID(m_switcherOrigin);
+        NotifyTrayManagerKeyboardChange();
+    }
+}
+
+// Releasing any of the hotkey's modifiers picks the highlighted keyboard.
+void CKeyMagicTextService::SwitcherOnKeyUp(WPARAM wParam)
+{
+    if (m_switcherIds.empty())
+        return;
+    UINT released = 0;
+    switch (wParam)
+    {
+        case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: released = TF_MOD_CONTROL; break;
+        case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: released = TF_MOD_SHIFT; break;
+        case VK_MENU: case VK_LMENU: case VK_RMENU: released = TF_MOD_ALT; break;
+        default: return;
+    }
+    UINT held = 0;
+    if (GetKeyState(VK_CONTROL) < 0) held |= TF_MOD_CONTROL;
+    if (GetKeyState(VK_SHIFT) < 0) held |= TF_MOD_SHIFT;
+    if (GetKeyState(VK_MENU) < 0) held |= TF_MOD_ALT;
+    held &= ~released;
+    if ((held & m_switcherModifiers) != m_switcherModifiers)
+    {
+        DEBUG_LOG(L"Keyboard list: modifiers released");
+        SwitcherClose(true);
+    }
+}
+
+// The key of the next/previous keyboard hotkey. Some apps also send it to
+// OnKeyDown after OnPreservedKey has moved the highlight, so it mustn't
+// count as "any other key".
+bool CKeyMagicTextService::IsSwitcherKey(WPARAM wParam)
+{
+    for (const auto& preservedKey : m_preservedKeys)
+    {
+        if ((preservedKey.keyboardId == NEXT_KEYBOARD_ID || preservedKey.keyboardId == PREVIOUS_KEYBOARD_ID) &&
+            preservedKey.tfKey.uVKey == static_cast<UINT>(wParam))
+            return true;
+    }
+    return false;
+}
+
+// A key going down while the keyboard list is open: Esc closes it (returns
+// true, the key is eaten); any key other than a modifier picks the
+// highlighted keyboard and is then typed as usual.
+bool CKeyMagicTextService::SwitcherOnKeyDown(WPARAM wParam)
+{
+    if (m_switcherIds.empty())
+        return false;
+    bool eaten = false;
+    EnterCriticalSection(&m_cs);
+    if (wParam == VK_ESCAPE)
+    {
+        DEBUG_LOG(L"Keyboard list: closed with Esc");
+        SwitcherClose(false, true);
+        m_switcherAteEscape = true;
+        eaten = true;
+    }
+    else if (wParam != VK_CONTROL && wParam != VK_SHIFT && wParam != VK_MENU &&
+             wParam != VK_LCONTROL && wParam != VK_RCONTROL && wParam != VK_LSHIFT &&
+             wParam != VK_RSHIFT && wParam != VK_LMENU && wParam != VK_RMENU &&
+             !IsSwitcherKey(wParam))
+    {
+        SwitcherClose(true);
+    }
+    LeaveCriticalSection(&m_cs);
+    return eaten;
+}
+
+std::wstring CKeyMagicTextService::KeyboardInOrder(int step)
+{
+    std::vector<KeyboardInfo> keyboards = KeyboardsInOrder();
+    if (keyboards.empty())
+        return L"";
+
+    int count = static_cast<int>(keyboards.size());
+    int index = -1;
+    for (int i = 0; i < count; i++)
+    {
+        if (keyboards[i].id == m_currentKeyboardId)
+        {
+            index = i;
+            break;
+        }
+    }
+    int target = index < 0 ? (step > 0 ? 0 : count - 1) : ((index + step) % count + count) % count;
+    return keyboards[target].id;
 }
 
 HRESULT CKeyMagicTextService::UnregisterPreservedKeys()

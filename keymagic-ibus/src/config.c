@@ -42,6 +42,8 @@ keymagic_config_load(const gchar* config_path)
     config->start_with_system = FALSE;
     config->check_for_updates = TRUE;
     config->last_update_check = NULL;
+    config->next_keyboard_hotkey = NULL;
+    config->previous_keyboard_hotkey = NULL;
     config->last_scanned_version = NULL;
     config->update_remind_after = NULL;
     config->active_keyboard = NULL;
@@ -80,6 +82,18 @@ keymagic_config_load(const gchar* config_path)
         datum = toml_string_in(general, "update_remind_after");
         if (datum.ok) {
             config->update_remind_after = g_strdup(datum.u.s);
+            free(datum.u.s);
+        }
+
+        datum = toml_string_in(general, "next_keyboard_hotkey");
+        if (datum.ok) {
+            config->next_keyboard_hotkey = g_strdup(datum.u.s);
+            free(datum.u.s);
+        }
+
+        datum = toml_string_in(general, "previous_keyboard_hotkey");
+        if (datum.ok) {
+            config->previous_keyboard_hotkey = g_strdup(datum.u.s);
             free(datum.u.s);
         }
     }
@@ -252,6 +266,8 @@ keymagic_config_free(KeyMagicConfig* config)
     }
     
     g_free(config->last_update_check);
+    g_free(config->next_keyboard_hotkey);
+    g_free(config->previous_keyboard_hotkey);
     g_free(config->last_scanned_version);
     g_free(config->update_remind_after);
     g_free(config->active_keyboard);
@@ -433,6 +449,14 @@ keymagic_config_save(const gchar* config_path, const KeyMagicConfig* config)
     if (config->update_remind_after) {
         g_string_append_printf(toml_str, "update_remind_after = \"%s\"\n", 
                               config->update_remind_after);
+    }
+    if (config->next_keyboard_hotkey && *config->next_keyboard_hotkey) {
+        g_string_append_printf(toml_str, "next_keyboard_hotkey = \"%s\"\n",
+                              config->next_keyboard_hotkey);
+    }
+    if (config->previous_keyboard_hotkey && *config->previous_keyboard_hotkey) {
+        g_string_append_printf(toml_str, "previous_keyboard_hotkey = \"%s\"\n",
+                              config->previous_keyboard_hotkey);
     }
     g_string_append(toml_str, "\n");
     

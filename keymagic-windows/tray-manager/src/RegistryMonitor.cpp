@@ -123,9 +123,10 @@ std::vector<KeyboardInfo> RegistryMonitor::GetKeyboards() {
             [](const KeyboardInfo& k) { return !k.enabled; }),
         keyboards.end());
 
-    // For each keyboard, if hotkey is empty, try to load from KM2 file
+    // For each keyboard with no Hotkey value, use the KM2 file's hotkey. An
+    // empty value means the user turned the hotkey off.
     for (auto& keyboard : keyboards) {
-        if (keyboard.hotkey.empty() && !keyboard.path.empty()) {
+        if (!keyboard.hasHotkey && !keyboard.path.empty()) {
             std::wstring km2Hotkey = KeyMagicUtils::LoadHotkeyFromKm2(keyboard.path);
             if (!km2Hotkey.empty()) {
                 keyboard.hotkey = km2Hotkey;
@@ -164,7 +165,7 @@ bool RegistryMonitor::GetKeyboardInfo(const std::wstring& keyboardId, KeyboardIn
     }
     
     // If hotkey is empty, try to load from KM2 file
-    if (info.hotkey.empty() && !info.path.empty()) {
+    if (!info.hasHotkey && !info.path.empty()) {
         std::wstring km2Hotkey = KeyMagicUtils::LoadHotkeyFromKm2(info.path);
         if (!km2Hotkey.empty()) {
             info.hotkey = km2Hotkey;

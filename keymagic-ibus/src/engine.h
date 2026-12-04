@@ -50,6 +50,15 @@ struct _KeyMagicEngine {
     
     /* Timeout management */
     guint aux_text_timeout_id;          /* Timeout ID for hiding auxiliary text */
+
+    /* Keyboard list shown while a next/previous hotkey's modifiers are held */
+    gchar** switcher_ids;               /* Keyboard IDs in list order, or NULL when closed */
+    gchar** switcher_names;             /* Their display names */
+    gint switcher_index;                /* Highlighted keyboard */
+    guint switcher_modifiers;           /* Modifiers that keep the list open */
+    gboolean switcher_shown;            /* The list is on screen */
+    guint switcher_timeout_id;          /* Pending timeout that shows the list */
+    gchar* switcher_origin;             /* Keyboard before the first press, for Esc */
 };
 
 struct _KeyMagicEngineClass {

@@ -30,6 +30,21 @@ static void config_file_changed_cb(GFileMonitor* monitor, GFile* file, GFile* ot
 
 /* Hotkey handling */
 static gpointer create_hotkey_hash(guint modifiers, guint keyval);
+static gchar* keyboard_in_order(KeyMagicEngine* engine, gint step);
+static void switch_to_keyboard(KeyMagicEngine* engine, const gchar* keyboard_id, gboolean notify);
+static void switcher_step(KeyMagicEngine* engine, gint step, guint modifiers);
+static gboolean switcher_handle_key(KeyMagicEngine* engine, guint keyval, guint modifiers);
+static void switcher_close(KeyMagicEngine* engine, gboolean pick, gboolean revert);
+static void show_switch_notice(KeyMagicEngine* engine, const gchar* keyboard_id);
+static void switcher_free_list(KeyMagicEngine* engine);
+
+/* Modifiers that keep the keyboard list open while held. */
+#define SWITCHER_MODIFIERS (IBUS_CONTROL_MASK | IBUS_SHIFT_MASK | IBUS_MOD1_MASK | \
+                            IBUS_SUPER_MASK | IBUS_META_MASK | IBUS_MOD4_MASK)
+
+/* Reserved hotkey-table values for the next/previous keyboard hotkeys. */
+#define NEXT_KEYBOARD_ID "\001next"
+#define PREVIOUS_KEYBOARD_ID "\001previous"
 
 /* Timeout callback for hiding auxiliary text */
 static gboolean aux_text_timeout_cb(gpointer user_data);
@@ -138,6 +153,9 @@ static void
 keymagic_engine_finalize(GObject* object)
 {
     KeyMagicEngine* engine = KEYMAGIC_ENGINE(object);
+    switcher_free_list(engine);
+    g_free(engine->switcher_origin);
+    engine->switcher_origin = NULL;
     
     g_debug("%s: Finalizing KeyMagic 3 engine", LOG_TAG);
     
@@ -294,6 +312,12 @@ keymagic_engine_process_key_event(IBusEngine* ibus_engine, guint keyval,
     
     LOG_KEY_EVENT(keyval, keycode, modifiers);
     
+    /* While the keyboard list is open, releasing the modifiers picks the
+     * highlighted keyboard and Esc closes it. */
+    if (engine->switcher_ids && switcher_handle_key(engine, keyval, modifiers)) {
+        return TRUE;
+    }
+
     /* Only process key press events, ignore key release */
     if (modifiers & IBUS_RELEASE_MASK) {
         g_debug("%s: Ignoring key release event", LOG_TAG);
@@ -370,65 +394,31 @@ keymagic_engine_process_key_event(IBusEngine* ibus_engine, guint keyval,
                 LOG_TAG, keyval, keyval, normalized_keyval, normalized_keyval, normalized_modifiers);
         
         const gchar* keyboard_id = g_hash_table_lookup(engine->keyboard_hotkeys, hotkey_hash);
-        
+
+        /* Next/previous keyboard hotkeys. With modifiers held they open the
+         * keyboard list; releasing the modifiers picks the highlighted one. */
+        if (g_strcmp0(keyboard_id, NEXT_KEYBOARD_ID) == 0 ||
+            g_strcmp0(keyboard_id, PREVIOUS_KEYBOARD_ID) == 0) {
+            gint step = g_strcmp0(keyboard_id, NEXT_KEYBOARD_ID) == 0 ? 1 : -1;
+            guint held = normalized_modifiers & SWITCHER_MODIFIERS;
+            if (held == 0) {
+                gchar* target = keyboard_in_order(engine, step);
+                if (target) switch_to_keyboard(engine, target, TRUE);
+                g_free(target);
+            } else {
+                switcher_step(engine, step, held);
+            }
+            return TRUE;
+        }
+
+        /* Any other key while the list is open picks the highlighted keyboard */
+        if (engine->switcher_ids) {
+            switcher_close(engine, TRUE, FALSE);
+        }
+
         if (keyboard_id) {
             g_debug("%s: Hotkey matched for keyboard: %s", LOG_TAG, keyboard_id);
-            
-            /* Switch to the keyboard */
-            if (g_strcmp0(keyboard_id, engine->active_keyboard_id) != 0) {
-                /* Commit any pending preedit text before switching */
-                if (engine->preedit_visible && engine->preedit_text) {
-                    keymagic_engine_commit_preedit(engine);
-                }
-                
-                /* Update active keyboard */
-                g_free(engine->active_keyboard_id);
-                engine->active_keyboard_id = g_strdup(keyboard_id);
-                engine->keyboard_changed = TRUE;
-                
-                /* Load the keyboard immediately */
-                if (keymagic_ibus_engine_load_keyboard(engine, keyboard_id)) {
-                    
-                    /* Show notification using auxiliary text */
-                    gchar* message = NULL;
-                    
-                    /* Try to get display name from config */
-                    KeyMagicConfig* config = keymagic_config_load(engine->config_path);
-                    if (config) {
-                        InstalledKeyboard* kb_info = keymagic_config_get_keyboard_info(config, keyboard_id);
-                        if (kb_info && kb_info->name) {
-                            message = g_strdup_printf("Switched to: %s", kb_info->name);
-                        }
-                    }
-                    
-                    /* Fallback to keyboard ID if no display name found */
-                    if (!message) {
-                        message = g_strdup_printf("Switched to: %s", keyboard_id);
-                    }
-                    
-                    IBusText* text = ibus_text_new_from_string(message);
-                    ibus_engine_update_auxiliary_text((IBusEngine*)engine, text, TRUE);
-                    g_free(message);
-                    
-                    /* Cancel any existing timeout */
-                    if (engine->aux_text_timeout_id > 0) {
-                        g_source_remove(engine->aux_text_timeout_id);
-                    }
-                    
-                    /* Hide notification after 2 seconds */
-                    engine->aux_text_timeout_id = g_timeout_add_seconds(2, 
-                        aux_text_timeout_cb, engine);
-                    
-                    /* Update configuration file */
-                    if (config) {
-                        g_free(config->active_keyboard);
-                        config->active_keyboard = g_strdup(keyboard_id);
-                        keymagic_config_save(engine->config_path, config);
-                        keymagic_config_free(config);
-                    }
-                }
-            }
-            
+            switch_to_keyboard(engine, keyboard_id, TRUE);
             /* Consume the hotkey - don't pass it to the application */
             return TRUE;
         }
@@ -604,6 +594,7 @@ static void
 keymagic_engine_focus_out(IBusEngine* ibus_engine)
 {
     KeyMagicEngine* engine = KEYMAGIC_ENGINE(ibus_engine);
+    if (engine->switcher_ids) switcher_close(engine, FALSE, FALSE);
     g_debug("%s: Focus out", LOG_TAG);
     
     /* Commit any pending preedit BEFORE parent focus_out */
@@ -626,6 +617,7 @@ static void
 keymagic_engine_reset(IBusEngine* ibus_engine)
 {
     KeyMagicEngine* engine = KEYMAGIC_ENGINE(ibus_engine);
+    if (engine->switcher_ids) switcher_close(engine, FALSE, FALSE);
     g_debug("%s: Reset", LOG_TAG);
     
     /* Always try to commit any pending preedit before reset */
@@ -666,6 +658,7 @@ static void
 keymagic_engine_disable(IBusEngine* ibus_engine)
 {
     KeyMagicEngine* engine = KEYMAGIC_ENGINE(ibus_engine);
+    if (engine->switcher_ids) switcher_close(engine, FALSE, FALSE);
     g_debug("%s: Disable", LOG_TAG);
     
     /* Commit any pending preedit */
@@ -1120,6 +1113,28 @@ keymagic_engine_update_properties(KeyMagicEngine* engine)
         }
     }
     
+    /* Next/previous keyboard hotkeys. A keyboard's own hotkey wins if both
+     * use the same keys. */
+    const gchar* cycle_hotkeys[2][2] = {
+        { config->next_keyboard_hotkey, NEXT_KEYBOARD_ID },
+        { config->previous_keyboard_hotkey, PREVIOUS_KEYBOARD_ID },
+    };
+    for (gint i = 0; i < 2 && keyboard_count > 1; i++) {
+        const gchar* hotkey_str = cycle_hotkeys[i][0];
+        guint modifiers, keyval;
+        if (!hotkey_str || !*hotkey_str) continue;
+        if (!parse_hotkey_string(hotkey_str, &modifiers, &keyval)) {
+            g_warning("%s: Failed to parse hotkey '%s'", LOG_TAG, hotkey_str);
+            continue;
+        }
+        gpointer hotkey_hash = create_hotkey_hash(modifiers, keyval);
+        if (!g_hash_table_contains(engine->keyboard_hotkeys, hotkey_hash)) {
+            g_hash_table_insert(engine->keyboard_hotkeys, hotkey_hash, g_strdup(cycle_hotkeys[i][1]));
+            g_debug("%s: Registered hotkey %s for %s keyboard", LOG_TAG, hotkey_str,
+                    i == 0 ? "next" : "previous");
+        }
+    }
+
     g_free(keyboards_dir);
     keymagic_config_free(config);
     
@@ -1290,4 +1305,291 @@ keymagic_engine_property_activate(IBusEngine* ibus_engine,
     IBUS_ENGINE_CLASS(keymagic_engine_parent_class)->property_activate(ibus_engine,
                                                                        prop_name,
                                                                        prop_state);
+}
+
+static gint
+compare_keyboards_by_name(gconstpointer a, gconstpointer b)
+{
+    const InstalledKeyboard* ka = a;
+    const InstalledKeyboard* kb = b;
+    gchar* fa = g_utf8_casefold(ka->name ? ka->name : ka->id, -1);
+    gchar* fb = g_utf8_casefold(kb->name ? kb->name : kb->id, -1);
+    gint result = g_utf8_collate(fa, fb);
+    g_free(fa);
+    g_free(fb);
+    return result != 0 ? result : g_strcmp0(ka->id, kb->id);
+}
+
+/**
+ * The enabled keyboard `step` places from the active one, in name order like
+ * the keyboard list in the KeyMagic app, wrapping around at either end.
+ * Returns a newly allocated ID, or NULL if there are no keyboards.
+ */
+static gchar*
+keyboard_in_order(KeyMagicEngine* engine, gint step)
+{
+    KeyMagicConfig* config = keymagic_config_load(engine->config_path);
+    if (!config) return NULL;
+
+    GList* enabled = NULL;
+    for (GList* iter = config->installed_keyboards; iter; iter = iter->next) {
+        InstalledKeyboard* kb = iter->data;
+        if (kb && kb->id && kb->enabled) enabled = g_list_prepend(enabled, kb);
+    }
+    enabled = g_list_sort(enabled, compare_keyboards_by_name);
+
+    gchar* result = NULL;
+    gint count = g_list_length(enabled);
+    if (count > 0) {
+        gint index = -1;
+        gint i = 0;
+        for (GList* iter = enabled; iter; iter = iter->next, i++) {
+            if (g_strcmp0(((InstalledKeyboard*)iter->data)->id, engine->active_keyboard_id) == 0) {
+                index = i;
+                break;
+            }
+        }
+        gint target = index < 0 ? (step > 0 ? 0 : count - 1) : ((index + step) % count + count) % count;
+        result = g_strdup(((InstalledKeyboard*)g_list_nth_data(enabled, target))->id);
+    }
+
+    g_list_free(enabled);
+    keymagic_config_free(config);
+    return result;
+}
+
+/* Show "Switched to: <name>" next to the cursor for 2 seconds. */
+static void
+show_switch_notice(KeyMagicEngine* engine, const gchar* keyboard_id)
+{
+    gchar* message = NULL;
+    KeyMagicConfig* config = keymagic_config_load(engine->config_path);
+    if (config) {
+        InstalledKeyboard* kb_info = keymagic_config_get_keyboard_info(config, keyboard_id);
+        if (kb_info && kb_info->name) {
+            message = g_strdup_printf("Switched to: %s", kb_info->name);
+        }
+        keymagic_config_free(config);
+    }
+    if (!message) {
+        message = g_strdup_printf("Switched to: %s", keyboard_id);
+    }
+
+    IBusText* text = ibus_text_new_from_string(message);
+    ibus_engine_update_auxiliary_text((IBusEngine*)engine, text, TRUE);
+    g_free(message);
+
+    /* Hide it after 2 seconds */
+    if (engine->aux_text_timeout_id > 0) {
+        g_source_remove(engine->aux_text_timeout_id);
+    }
+    engine->aux_text_timeout_id = g_timeout_add_seconds(2, aux_text_timeout_cb, engine);
+}
+
+/* Switch to a keyboard and save it as active; with notify, show
+ * "Switched to: ...". */
+static void
+switch_to_keyboard(KeyMagicEngine* engine, const gchar* keyboard_id, gboolean notify)
+{
+    if (g_strcmp0(keyboard_id, engine->active_keyboard_id) != 0) {
+        /* Commit any pending preedit text before switching */
+        if (engine->preedit_visible && engine->preedit_text) {
+            keymagic_engine_commit_preedit(engine);
+        }
+        
+        /* Update active keyboard */
+        g_free(engine->active_keyboard_id);
+        engine->active_keyboard_id = g_strdup(keyboard_id);
+        engine->keyboard_changed = TRUE;
+        
+        /* Load the keyboard immediately */
+        if (keymagic_ibus_engine_load_keyboard(engine, keyboard_id)) {
+            
+            if (notify) {
+                show_switch_notice(engine, keyboard_id);
+            }
+
+            KeyMagicConfig* config = keymagic_config_load(engine->config_path);
+            /* Update configuration file */
+            if (config) {
+                g_free(config->active_keyboard);
+                config->active_keyboard = g_strdup(keyboard_id);
+                keymagic_config_save(engine->config_path, config);
+                keymagic_config_free(config);
+            }
+        }
+    }
+}
+
+/* --- Keyboard list (hold the modifiers of a next/previous hotkey) --------- */
+
+static void
+switcher_free_list(KeyMagicEngine* engine)
+{
+    g_strfreev(engine->switcher_ids);
+    engine->switcher_ids = NULL;
+    g_strfreev(engine->switcher_names);
+    engine->switcher_names = NULL;
+    if (engine->switcher_timeout_id > 0) {
+        g_source_remove(engine->switcher_timeout_id);
+        engine->switcher_timeout_id = 0;
+    }
+}
+
+static void
+switcher_show(KeyMagicEngine* engine)
+{
+    guint count = g_strv_length(engine->switcher_names);
+    IBusLookupTable* table = ibus_lookup_table_new(count, engine->switcher_index, TRUE, TRUE);
+    ibus_lookup_table_set_orientation(table, IBUS_ORIENTATION_VERTICAL);
+    for (guint i = 0; i < count; i++) {
+        ibus_lookup_table_append_candidate(table, ibus_text_new_from_string(engine->switcher_names[i]));
+        ibus_lookup_table_set_label(table, i, ibus_text_new_from_string(""));
+    }
+    ibus_lookup_table_set_cursor_pos(table, engine->switcher_index);
+    ibus_engine_update_lookup_table((IBusEngine*)engine, table, TRUE);
+    engine->switcher_shown = TRUE;
+}
+
+/* The list appears only if the modifiers are still held a moment later, so a
+ * quick press just switches. */
+static gboolean
+switcher_show_timeout_cb(gpointer user_data)
+{
+    KeyMagicEngine* engine = KEYMAGIC_ENGINE(user_data);
+    engine->switcher_timeout_id = 0;
+    if (engine->switcher_ids) switcher_show(engine);
+    return G_SOURCE_REMOVE;
+}
+
+/* Open the list (highlighting the next or previous keyboard) or move the
+ * highlight if it's already open. */
+static void
+switcher_step(KeyMagicEngine* engine, gint step, guint modifiers)
+{
+    if (!engine->switcher_ids) {
+        KeyMagicConfig* config = keymagic_config_load(engine->config_path);
+        if (!config) return;
+        GList* enabled = NULL;
+        for (GList* iter = config->installed_keyboards; iter; iter = iter->next) {
+            InstalledKeyboard* kb = iter->data;
+            if (kb && kb->id && kb->enabled) enabled = g_list_prepend(enabled, kb);
+        }
+        enabled = g_list_sort(enabled, compare_keyboards_by_name);
+        guint count = g_list_length(enabled);
+        if (count == 0) {
+            g_list_free(enabled);
+            keymagic_config_free(config);
+            return;
+        }
+        engine->switcher_ids = g_new0(gchar*, count + 1);
+        engine->switcher_names = g_new0(gchar*, count + 1);
+        engine->switcher_index = -1;
+        guint i = 0;
+        for (GList* iter = enabled; iter; iter = iter->next, i++) {
+            InstalledKeyboard* kb = iter->data;
+            engine->switcher_ids[i] = g_strdup(kb->id);
+            engine->switcher_names[i] = g_strdup(kb->name ? kb->name : kb->id);
+            if (g_strcmp0(kb->id, engine->active_keyboard_id) == 0) engine->switcher_index = i;
+        }
+        g_list_free(enabled);
+        keymagic_config_free(config);
+
+        engine->switcher_modifiers = modifiers;
+        engine->switcher_shown = FALSE;
+        g_free(engine->switcher_origin);
+        engine->switcher_origin = g_strdup(engine->active_keyboard_id);
+        if (engine->preedit_visible && engine->preedit_text) {
+            keymagic_engine_commit_preedit(engine);
+        }
+        engine->switcher_timeout_id = g_timeout_add(200, switcher_show_timeout_cb, engine);
+        if (engine->switcher_index < 0) {
+            engine->switcher_index = step > 0 ? -1 : (gint)count;
+        }
+    }
+
+    gint count = (gint)g_strv_length(engine->switcher_ids);
+    engine->switcher_index = ((engine->switcher_index + step) % count + count) % count;
+
+    /* Switch right away; the list (shown after a short delay while the
+     * modifiers are held) only shows where you are. */
+    switch_to_keyboard(engine, engine->switcher_ids[engine->switcher_index], FALSE);
+
+    /* A later press shows the list right away; the first waits for the timeout */
+    if (engine->switcher_shown || engine->switcher_timeout_id == 0) {
+        if (engine->switcher_timeout_id > 0) {
+            g_source_remove(engine->switcher_timeout_id);
+            engine->switcher_timeout_id = 0;
+        }
+        switcher_show(engine);
+    }
+}
+
+/* Close the list. The keyboard was already switched on each key press:
+ * with pick, show the notice if the list never appeared; with revert (Esc),
+ * go back to the keyboard from before the first press. */
+static void
+switcher_close(KeyMagicEngine* engine, gboolean pick, gboolean revert)
+{
+    gchar* target = NULL;
+    if (pick && engine->switcher_ids && engine->switcher_index >= 0) {
+        target = g_strdup(engine->switcher_ids[engine->switcher_index]);
+    }
+    gboolean was_shown = engine->switcher_shown;
+    if (was_shown) {
+        ibus_engine_hide_lookup_table((IBusEngine*)engine);
+    }
+    engine->switcher_shown = FALSE;
+    switcher_free_list(engine);
+
+    if (target && !was_shown) {
+        show_switch_notice(engine, target);
+    }
+    if (revert && engine->switcher_origin) {
+        switch_to_keyboard(engine, engine->switcher_origin, FALSE);
+    }
+    g_free(target);
+    g_free(engine->switcher_origin);
+    engine->switcher_origin = NULL;
+}
+
+static guint
+modifier_mask_for_key(guint keyval)
+{
+    switch (keyval) {
+        case IBUS_KEY_Control_L: case IBUS_KEY_Control_R: return IBUS_CONTROL_MASK;
+        case IBUS_KEY_Shift_L: case IBUS_KEY_Shift_R: return IBUS_SHIFT_MASK;
+        case IBUS_KEY_Alt_L: case IBUS_KEY_Alt_R: return IBUS_MOD1_MASK;
+        case IBUS_KEY_Meta_L: case IBUS_KEY_Meta_R: return IBUS_META_MASK | IBUS_MOD1_MASK;
+        case IBUS_KEY_Super_L: case IBUS_KEY_Super_R: return IBUS_SUPER_MASK | IBUS_MOD4_MASK;
+        default: return 0;
+    }
+}
+
+/* A key event while the list is open. Returns TRUE if it was used. */
+static gboolean
+switcher_handle_key(KeyMagicEngine* engine, guint keyval, guint modifiers)
+{
+    guint mask = modifier_mask_for_key(keyval);
+
+    if (modifiers & IBUS_RELEASE_MASK) {
+        if (mask == 0) return FALSE;
+        /* Releasing any of the hotkey's modifiers picks the highlighted keyboard */
+        guint held = (modifiers & SWITCHER_MODIFIERS) & ~mask;
+        if ((held & engine->switcher_modifiers) != engine->switcher_modifiers) {
+            switcher_close(engine, TRUE, FALSE);
+        }
+        return TRUE;
+    }
+
+    if (mask != 0) return FALSE;    /* pressing another modifier */
+
+    if (keyval == IBUS_KEY_Escape) {
+        switcher_close(engine, FALSE, TRUE);
+        return TRUE;
+    }
+
+    /* Other keys go on to the hotkey code: the next/previous hotkey moves
+     * the highlight, anything else picks the highlighted keyboard. */
+    return FALSE;
 }

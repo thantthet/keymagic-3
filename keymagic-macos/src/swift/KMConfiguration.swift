@@ -24,6 +24,9 @@ public class KMConfiguration {
         var lastUpdateCheck: String?
         var lastScannedVersion: String?
         var updateRemindAfter: String?
+        // Hotkeys that switch to the next or previous keyboard; nil or "" is off.
+        var nextKeyboardHotkey: String?
+        var previousKeyboardHotkey: String?
         
         private enum CodingKeys: String, CodingKey {
             case startWithSystem = "start_with_system"
@@ -31,6 +34,8 @@ public class KMConfiguration {
             case lastUpdateCheck = "last_update_check"
             case lastScannedVersion = "last_scanned_version"
             case updateRemindAfter = "update_remind_after"
+            case nextKeyboardHotkey = "next_keyboard_hotkey"
+            case previousKeyboardHotkey = "previous_keyboard_hotkey"
         }
     }
     
@@ -129,6 +134,33 @@ public class KMConfiguration {
         }
     }
     
+    /// The next/previous keyboard hotkeys, or nil when they're off.
+    public var nextKeyboardHotkey: String? {
+        return config?.general.nextKeyboardHotkey.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    public var previousKeyboardHotkey: String? {
+        return config?.general.previousKeyboardHotkey.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// A keyboard's display name from the config.
+    public func keyboardName(for id: String) -> String? {
+        return config?.keyboards.installed.first { $0.id == id }?.name
+    }
+
+    /// Enabled keyboard IDs in the order next/previous switching follows: by
+    /// name, like the keyboard list in the KeyMagic app.
+    public var switchingOrder: [String] {
+        guard let keyboards = config?.keyboards.installed else { return [] }
+        return keyboards
+            .filter { $0.enabled }
+            .sorted {
+                let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+            }
+            .map { $0.id }
+    }
+
     // MARK: - Composition Mode Management
     /// Apps use direct mode unless their bundle ID is in the composition mode list
     /// (the same rule as on Windows). The old `direct_mode` list is no longer used.

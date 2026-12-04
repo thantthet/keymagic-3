@@ -51,6 +51,8 @@ impl MacOSBackend {
                 last_update_check: None,
                 last_scanned_version: None,
                 update_remind_after: None,
+                next_keyboard_hotkey: None,
+                previous_keyboard_hotkey: None,
             },
             keyboards: KeyboardsConfig {
                 active: None,

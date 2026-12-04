@@ -114,6 +114,10 @@ class KMInputController: IMKInputController {
             return false
         }
 
+        if let handled = handleKeyboardSwitching(event, client: sender) {
+            return handled
+        }
+
         // Get keycode and modifiers
         let keycode = event.keyCode
         let modifiers = event.modifierFlags.rawValue
@@ -838,6 +842,7 @@ class KMInputController: IMKInputController {
     }
     
     override func deactivateServer(_ sender: Any!) {
+        keyboardSwitcher.close(pick: false)
         LOG_DEBUG("Focus out")
 
         guard let client = sender as? (IMKTextInput & NSObjectProtocol) else {
@@ -966,6 +971,7 @@ class KMInputController: IMKInputController {
         let name: String?
         let description: String?
         let hotkey: String?
+        let icon: NSImage?
     }
     
     /// Get metadata from a KM2 file with caching
@@ -1003,7 +1009,17 @@ class KMInputController: IMKInputController {
             keymagic_free_string(hotkeyPtr)
         }
         
-        let metadata = KeyboardMetadata(name: name, description: description, hotkey: hotkey)
+        // Get icon (PNG, BMP, JPEG or ICO data)
+        var icon: NSImage?
+        let iconSize = keymagic_km2_get_icon_data(km2Handle, nil, 0)
+        if iconSize > 0 {
+            var bytes = [UInt8](repeating: 0, count: iconSize)
+            if keymagic_km2_get_icon_data(km2Handle, &bytes, iconSize) == iconSize {
+                icon = NSImage(data: Data(bytes))
+            }
+        }
+
+        let metadata = KeyboardMetadata(name: name, description: description, hotkey: hotkey, icon: icon)
         
         // Cache the result
         metadataCache[id] = metadata
@@ -1096,6 +1112,25 @@ class KMInputController: IMKInputController {
             }
         }
         
+        // Next/previous keyboard, with their hotkeys when set
+        if keyboards.count > 1 {
+            menu.addItem(NSMenuItem.separator())
+            for (title, direction, hotkeyString) in [
+                ("Next Keyboard", "next", config.nextKeyboardHotkey),
+                ("Previous Keyboard", "previous", config.previousKeyboardHotkey),
+            ] {
+                // No key equivalent here: the input method watches these keys
+                // itself, so holding the modifiers can show the keyboard list.
+                let item = NSMenuItem(title: title, action: #selector(switchKeyboardInOrder(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = direction
+                if let hotkeyString = hotkeyString, let hotkey = MacHotkey.parse(hotkeyString) {
+                    item.toolTip = hotkey.debugDescription
+                }
+                menu.addItem(item)
+            }
+        }
+
         menu.addItem(NSMenuItem.separator())
         
         // Add preferences item
@@ -1126,7 +1161,142 @@ class KMInputController: IMKInputController {
         selectKeyboardById(keyboardId)
     }
     
-    private func selectKeyboardById(_ keyboardId: String) {
+    // MARK: - Next/previous keyboard hotkeys and the keyboard list
+
+    private let keyboardSwitcher = KMKeyboardSwitcher()
+    /// The keyboard before the first press of a next/previous hotkey, for Esc.
+    private var switchOrigin: String?
+    private static let hotkeyModifiers: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
+
+    /// Modifier changes too, so releasing a hotkey's modifiers can pick from
+    /// the keyboard list.
+    override func recognizedEvents(_ sender: Any!) -> Int {
+        let mask: NSEvent.EventTypeMask = [.keyDown, .keyUp, .flagsChanged]
+        return Int(mask.rawValue)
+    }
+
+    private func hotkeyMatches(_ hotkeyString: String?, _ event: NSEvent) -> Bool {
+        guard let hotkeyString = hotkeyString, let hotkey = MacHotkey.parse(hotkeyString),
+              let virtualKey = event.keyCode.toVirtualKey else { return false }
+        return virtualKey.rawValue == hotkey.virtualKeyCode
+            && event.modifierFlags.intersection(Self.hotkeyModifiers) == hotkey.modifierMask.intersection(Self.hotkeyModifiers)
+    }
+
+    /// Handle the next/previous keyboard hotkeys and the keyboard list.
+    /// Returns nil when the event isn't for them.
+    private func handleKeyboardSwitching(_ event: NSEvent, client sender: Any!) -> Bool? {
+        if event.type == .flagsChanged {
+            guard keyboardSwitcher.isOpen else { return nil }
+            // Releasing any of the hotkey's modifiers picks the highlighted keyboard
+            let held = event.modifierFlags.intersection(Self.hotkeyModifiers)
+            let shown = keyboardSwitcher.isShown
+            if !held.isSuperset(of: keyboardSwitcher.modifiers),
+               let picked = keyboardSwitcher.close(pick: true), !shown {
+                // Already switched on the key press. The list showed the
+                // choice if it appeared; otherwise show the notice now.
+                showKeyboardSwitchNotification(keyboardId: picked)
+            }
+            return false
+        }
+        guard event.type == .keyDown else { return nil }
+
+        let config = KMConfiguration.shared
+        let step: Int
+        if hotkeyMatches(config.nextKeyboardHotkey, event) {
+            step = 1
+        } else if hotkeyMatches(config.previousKeyboardHotkey, event) {
+            step = -1
+        } else {
+            if keyboardSwitcher.isOpen {
+                if event.keyCode == UInt16(kVK_Escape) {
+                    // Back to the keyboard from before the first press
+                    keyboardSwitcher.close(pick: false)
+                    if let origin = switchOrigin, origin != currentKeyboardId {
+                        selectKeyboardById(origin, notify: false)
+                    }
+                    return true
+                }
+                // Any other key keeps the highlighted keyboard, then types
+                let shown = keyboardSwitcher.isShown
+                if let picked = keyboardSwitcher.close(pick: true), !shown {
+                    showKeyboardSwitchNotification(keyboardId: picked)
+                }
+            }
+            return nil
+        }
+
+        let modifiers = event.modifierFlags.intersection(Self.hotkeyModifiers)
+        let order = config.switchingOrder
+        if modifiers.isEmpty {
+            // Nothing to hold (an F-key): switch straight away
+            if let target = keyboardInOrder(order, step: step) {
+                selectKeyboardById(target)
+            }
+            return true
+        }
+
+        // Commit typing before the list opens
+        if !keyboardSwitcher.isOpen {
+            switchOrigin = currentKeyboardId
+            if useCompositionMode, let client = sender as? (IMKTextInput & NSObjectProtocol) {
+                commitAndReset(client: client)
+            } else if let engine = engine {
+                keymagic_engine_reset(engine)
+            }
+        }
+        keyboardSwitcher.step(step, items: {
+            order.map { id in
+                var icon: NSImage?
+                if let path = config.getKeyboardPath(for: id) {
+                    icon = getMetadataFromKM2(id: id, path: path)?.icon
+                }
+                return KMKeyboardSwitcher.Item(id: id, name: config.keyboardName(for: id) ?? id, icon: icon)
+            }
+        }, currentId: currentKeyboardId, modifiers: modifiers, caret: caretRect(sender))
+
+        // Switch right away; the list (shown after a short delay while the
+        // modifiers are held) only shows where you are.
+        if let target = keyboardSwitcher.highlightedId, target != currentKeyboardId {
+            selectKeyboardById(target, notify: false)
+        }
+        return true
+    }
+
+    private func keyboardInOrder(_ order: [String], step: Int) -> String? {
+        guard !order.isEmpty else { return nil }
+        if let current = currentKeyboardId, let index = order.firstIndex(of: current) {
+            return order[((index + step) % order.count + order.count) % order.count]
+        }
+        return step > 0 ? order.first : order.last
+    }
+
+    /// The text cursor's rectangle on screen, if the app reports it.
+    private func caretRect(_ sender: Any!) -> NSRect? {
+        guard let client = sender as? (IMKTextInput & NSObjectProtocol) else { return nil }
+        let selection = client.selectedRange()
+        let index = selection.location == NSNotFound ? 0 : selection.location
+        var rect = NSRect.zero
+        _ = client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect)
+        return rect == .zero ? nil : rect
+    }
+
+    /// Switch to the next or previous enabled keyboard, by name order,
+    /// wrapping around at either end.
+    @objc private func switchKeyboardInOrder(_ sender: Any) {
+        guard let dict = sender as? [String: Any],
+              let menuItem = dict["IMKCommandMenuItem"] as? NSMenuItem,
+              let direction = menuItem.representedObject as? String else {
+            LOG_DEBUG("Could not get the direction from the menu item")
+            return
+        }
+        let step = direction == "previous" ? -1 : 1
+        if let target = keyboardInOrder(KMConfiguration.shared.switchingOrder, step: step) {
+            LOG_DEBUG("Switching to the \(direction) keyboard: \(target)")
+            selectKeyboardById(target)
+        }
+    }
+
+    private func selectKeyboardById(_ keyboardId: String, notify: Bool = true) {
         // Commit any ongoing composition before switching keyboards
         if useCompositionMode, let currentClient = client() {
             LOG_DEBUG("Committing composition before keyboard switch")
@@ -1147,7 +1317,9 @@ class KMInputController: IMKInputController {
                 config.setActiveKeyboard(keyboardId)
                 
                 // Show notification
-                showKeyboardSwitchNotification(keyboardId: keyboardId)
+                if notify {
+                    showKeyboardSwitchNotification(keyboardId: keyboardId)
+                }
             }
         }
     }
@@ -1157,30 +1329,20 @@ class KMInputController: IMKInputController {
         // Get keyboard name for display
         var keyboardName = keyboardId
         
-        // Try to get the actual keyboard name from metadata
+        // The name the KeyMagic app shows, else the KM2 file's
+        var icon: NSImage?
+        if let configName = KMConfiguration.shared.keyboardName(for: keyboardId) {
+            keyboardName = configName
+        }
         if let keyboardPath = KMConfiguration.shared.getKeyboardPath(for: keyboardId),
-           let metadata = getMetadataFromKM2(id: keyboardId, path: keyboardPath),
-           let name = metadata.name {
-            keyboardName = name
+           let metadata = getMetadataFromKM2(id: keyboardId, path: keyboardPath) {
+            if KMConfiguration.shared.keyboardName(for: keyboardId) == nil, let name = metadata.name {
+                keyboardName = name
+            }
+            icon = metadata.icon
         }
-        
-        // For Input Methods, we'll use the old NSUserNotification API which doesn't require permissions
-        // This works well for transient notifications that don't need user interaction
-        let notification = NSUserNotification()
-        notification.title = "KeyMagic 3"
-        notification.informativeText = "Switched to: \(keyboardName)"
-        notification.soundName = nil // No sound for keyboard switches
-        
-        // Set notification to disappear automatically after a short time
-        notification.hasActionButton = false
-        
-        // Deliver the notification
-        NSUserNotificationCenter.default.deliver(notification)
-        
-        // Remove the notification after 2 seconds
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-            NSUserNotificationCenter.default.removeDeliveredNotification(notification)
-        }
+
+        KMSwitchNotice.shared.show(keyboardName, icon: icon, caret: caretRect(client()))
     }
     
     @objc private func showKeyMagicPreferences() {

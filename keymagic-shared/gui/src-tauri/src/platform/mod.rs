@@ -34,6 +34,12 @@ pub struct GeneralConfig {
     pub last_update_check: Option<String>,
     pub last_scanned_version: Option<String>,
     pub update_remind_after: Option<String>,
+    /// Hotkey that switches to the next keyboard; None or "" means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_keyboard_hotkey: Option<String>,
+    /// Hotkey that switches to the previous keyboard; None or "" means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_keyboard_hotkey: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,7 +139,13 @@ pub trait Platform: Send + Sync {
     }
     
     // Hotkey display normalization
-    fn normalize_hotkey_for_display(&self, hotkey: &str) -> String {
+    /// Tell running input methods that settings changed. Windows signals its
+    /// text service; macOS and Linux watch the config file instead.
+    fn notify_settings_changed(&self) -> Result<()> {
+        Ok(())
+    }
+
+        fn normalize_hotkey_for_display(&self, hotkey: &str) -> String {
         // Default implementation - can be overridden by platforms
         hotkey.to_string()
     }

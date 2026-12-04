@@ -9,6 +9,7 @@
 #include "../../shared/include/keymagic_ffi.h"
 #include "Composition.h"
 #include "DisplayAttribute.h"
+#include "../../shared/include/KeyboardInfo.h"
 
 // Forward declaration
 class CKeyMagicTextService;
@@ -168,6 +169,28 @@ private:
         GUID guid;
     };
     std::vector<PreservedKeyInfo> m_preservedKeys;
+
+    // Keyboard list shown while a next/previous keyboard hotkey's modifiers
+    // are held; releasing them picks the highlighted keyboard.
+    std::vector<std::wstring> m_switcherIds;
+    std::vector<std::wstring> m_switcherNames;
+    std::vector<std::vector<BYTE>> m_switcherIcons;
+    int m_switcherIndex = 0;
+    UINT m_switcherModifiers = 0;
+    std::wstring m_switcherOrigin;  // Keyboard before the first press, for Esc
+    bool m_switcherAteEscape = false;
+    void SwitcherStep(int step, UINT modifiers);
+    // revert: go back to the keyboard from before the first press (Esc)
+    void SwitcherClose(bool pick, bool revert = false);
+    void SwitcherOnKeyUp(WPARAM wParam);
+    bool SwitcherOnKeyDown(WPARAM wParam);
+    bool IsSwitcherKey(WPARAM wParam);
+    bool GetCaretRect(ITfContext* pic, RECT* rect);
+    // The text cursor when the last hotkey was pressed, if the app said
+    RECT m_caretRect = {};
+    bool m_hasCaret = false;
+    void SwitchToKeyboard(const std::wstring& keyboardId);
+    std::vector<KeyboardInfo> KeyboardsInOrder();
     ITfKeystrokeMgr *m_pKeystrokeMgr;
     
     HRESULT RegisterPreservedKeys();
@@ -175,6 +198,7 @@ private:
     HRESULT UpdatePreservedKeys();
     HRESULT ParseHotkeyString(const std::wstring& hotkeyStr, TF_PRESERVEDKEY& tfKey);
     GUID GenerateGuidForKeyboard(const std::wstring& keyboardId);
+    std::wstring KeyboardInOrder(int step);
     
     // Tray client for communicating with tray manager
     std::unique_ptr<TrayClient> m_pTrayClient;

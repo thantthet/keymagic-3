@@ -4970,3 +4970,10 @@ button.about-link {
 .platform-macos .modal-setup .setup-text {
   font-size: 12px;
 }
+
+/* Next/previous keyboard hotkeys in Settings */
+.settings-hotkey {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}

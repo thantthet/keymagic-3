@@ -119,6 +119,27 @@ inline std::wstring LoadHotkeyFromKm2(const std::wstring& km2Path)
     return result;
 }
 
+// The icon image data (PNG, BMP, JPEG or ICO) in a KM2 file, or empty
+inline std::vector<uint8_t> LoadIconDataFromKm2(const std::wstring& km2Path)
+{
+    std::vector<uint8_t> data;
+    std::string utf8Path = ConvertUtf16ToUtf8(km2Path);
+    if (utf8Path.empty())
+        return data;
+    Km2FileHandle* km2Handle = keymagic_km2_load(utf8Path.c_str());
+    if (!km2Handle)
+        return data;
+    size_t size = keymagic_km2_get_icon_data(km2Handle, nullptr, 0);
+    if (size > 0)
+    {
+        data.resize(size);
+        if (keymagic_km2_get_icon_data(km2Handle, data.data(), size) != size)
+            data.clear();
+    }
+    keymagic_km2_free(km2Handle);
+    return data;
+}
+
 // Normalize hotkey string for display
 // Converts hotkey string to a consistent display format
 // Example: "ctrl+shift+a" -> "Ctrl+Shift+A"

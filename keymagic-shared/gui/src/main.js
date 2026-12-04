@@ -618,6 +618,7 @@ async function loadSettings() {
 // Refresh the parts of the Settings page that can change while the app runs.
 function loadSettingsPage() {
   loadAutoUpdateSetting();
+  loadCycleHotkeys();
   if (!platformInfo) return;
   loadKeyboardsFolder();
   if (platformInfo.features && platformInfo.features.composition_mode) {
@@ -646,6 +647,37 @@ window.toggleAutoUpdateCheck = async function() {
     showError('Couldn\'t save the setting');
     checkbox.checked = !checkbox.checked;
   }
+}
+
+// Next/previous keyboard hotkeys (off until set)
+let cycleHotkeys = { next: null, previous: null, next_display: null, previous_display: null };
+
+async function loadCycleHotkeys() {
+  try {
+    cycleHotkeys = await invoke('get_cycle_hotkeys');
+  } catch (error) {
+    console.error('Failed to load the next/previous keyboard hotkeys:', error);
+    return;
+  }
+  for (const direction of ['next', 'previous']) {
+    const element = document.getElementById(`${direction}-keyboard-hotkey`);
+    if (!element) continue;
+    const display = cycleHotkeys[`${direction}_display`];
+    element.innerHTML = display ? keycapsHtml(display) : '<span class="kb-muted">Off</span>';
+  }
+}
+
+window.configureCycleHotkey = function(direction) {
+  const hotkey = cycleHotkeys[direction];
+  configureHotkey(null, {
+    direction,
+    keyboard: {
+      name: direction === 'next' ? 'Next keyboard' : 'Previous keyboard',
+      hotkey: hotkey || '',
+      display_hotkey: cycleHotkeys[`${direction}_display`],
+      default_hotkey: null,
+    },
+  });
 }
 
 // Preview Window Settings
@@ -1128,9 +1160,11 @@ function renderHotkeyDialog() {
   } else if (choice.kind === 'custom') {
     status.textContent = 'Your own hotkey.';
   } else {
-    status.textContent = keyboard.default_hotkey
-      ? 'Switching to this keyboard by hotkey is turned off.'
-      : 'This keyboard has no default hotkey.';
+    status.textContent = hotkeyDialog.cycle
+      ? 'Off. Press a shortcut to turn it on.'
+      : keyboard.default_hotkey
+        ? 'Switching to this keyboard by hotkey is turned off.'
+        : 'This keyboard has no default hotkey.';
   }
 
   const useDefault = document.getElementById('hk-use-default');
@@ -1199,19 +1233,23 @@ function onHotkeyFieldKeyUp(e) {
   renderHotkeyDialog();
 }
 
-window.configureHotkey = function(keyboardId) {
-  const keyboard = keyboards.find(k => k.id === keyboardId);
+window.configureHotkey = function(keyboardId, cycle = null) {
+  // cycle: { direction, keyboard } for the next/previous keyboard hotkeys
+  const keyboard = cycle ? cycle.keyboard : keyboards.find(k => k.id === keyboardId);
   if (!keyboard) return;
 
   const initial = hotkeyChoiceFor(keyboard);
-  hotkeyDialog = { keyboard, initial, choice: { ...initial }, held: [] };
+  hotkeyDialog = { keyboard, initial, choice: { ...initial }, held: [], cycle };
+  const intro = cycle
+    ? `Press it while typing with KeyMagic to switch to the ${cycle.direction} keyboard in your list.`
+    : `Press it anywhere to switch to <strong>${escapeHtml(keyboard.name)}</strong>.`;
 
   const defaultCaps = defaultHotkeyLabels(keyboard);
   modal.classList.add('modal-compact', 'modal-hotkey');
   showModal(
-    `Hotkey for ${keyboard.name}`,
+    cycle ? `${keyboard.name} hotkey` : `Hotkey for ${keyboard.name}`,
     `
-      <p class="hk-intro">Press it anywhere to switch to <strong>${escapeHtml(keyboard.name)}</strong>.</p>
+      <p class="hk-intro">${intro}</p>
       <button type="button" class="hk-field" id="hk-field" aria-label="Hotkey for ${escapeHtml(keyboard.name)}. Press a new shortcut to change it.">
         <span class="hk-keys" id="hk-keys"></span>
       </button>
@@ -1222,7 +1260,7 @@ window.configureHotkey = function(keyboardId) {
           <button type="button" class="hk-option" id="hk-use-default">
             Use default <span class="hk-option-caps">${hotkeyCapsHtml(defaultCaps)}</span>
           </button>` : ''}
-        <button type="button" class="hk-option" id="hk-remove">No hotkey</button>
+        <button type="button" class="hk-option" id="hk-remove">${cycle ? 'Turn off' : 'No hotkey'}</button>
       </div>
     `,
     `
@@ -1277,6 +1315,20 @@ window.saveHotkey = async function() {
   }
 
   if (saveButton) saveButton.disabled = true;
+  if (hotkeyDialog.cycle) {
+    try {
+      await invoke('set_cycle_hotkey', { direction: hotkeyDialog.cycle.direction, hotkey: hotkeyValue || null });
+      await loadCycleHotkeys();
+      hotkeyDialog = null;
+      hideModal();
+      showSuccess(hotkeyValue ? 'Hotkey saved' : 'Hotkey turned off');
+    } catch (error) {
+      console.error('Failed to save hotkey:', error);
+      showHotkeyMessage('Couldn\'t save the hotkey: ' + (error.message || error));
+      if (saveButton) saveButton.disabled = false;
+    }
+    return;
+  }
   try {
     await invoke('update_hotkey', { keyboardId: keyboard.id, hotkey: hotkeyValue });
     // Reload so the list shows the backend's display form of the hotkey
