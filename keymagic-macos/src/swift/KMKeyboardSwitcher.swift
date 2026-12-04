@@ -122,7 +122,7 @@ final class KMKeyboardSwitcher {
             index = (index + step + items.count) % items.count
             let work = DispatchWorkItem { [weak self] in self?.show() }
             showWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
             return
         }
         index = ((index + step) % items.count + items.count) % items.count

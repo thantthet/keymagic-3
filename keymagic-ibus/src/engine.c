@@ -1502,7 +1502,7 @@ switcher_step(KeyMagicEngine* engine, gint step, guint modifiers)
         if (engine->preedit_visible && engine->preedit_text) {
             keymagic_engine_commit_preedit(engine);
         }
-        engine->switcher_timeout_id = g_timeout_add(200, switcher_show_timeout_cb, engine);
+        engine->switcher_timeout_id = g_timeout_add(400, switcher_show_timeout_cb, engine);
         if (engine->switcher_index < 0) {
             engine->switcher_index = step > 0 ? -1 : (gint)count;
         }

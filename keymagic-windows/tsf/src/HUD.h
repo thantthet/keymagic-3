@@ -96,7 +96,7 @@ private:
     static const UINT REPAINT_TIMER_ID = 3;
     static const UINT WATCH_TIMER_ID = 4;   // Hides the list if its modifiers were released elsewhere
     static const UINT HUD_DISPLAY_TIME_MS = 1500;
-    static const UINT LIST_DELAY_MS = 200;
+    static const UINT LIST_DELAY_MS = 400;
 };
 
 #endif // KEYMAGIC_HUD_H
