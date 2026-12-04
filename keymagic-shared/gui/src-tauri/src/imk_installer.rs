@@ -151,6 +151,30 @@ fn is_keymagic_enabled() -> bool {
     false
 }
 
+/// Whether the input method has Accessibility access, which it needs to type with key
+/// presses. The input method records it in input-method-status.plist next to the config;
+/// false until it has.
+#[tauri::command]
+pub fn input_method_has_accessibility() -> bool {
+    let Some(home) = dirs::home_dir() else { return false };
+    let path = home.join("Library/Preferences/net.keymagic/input-method-status.plist");
+    plist::Value::from_file(path)
+        .ok()
+        .and_then(|value| value.into_dictionary())
+        .and_then(|dict| dict.get("accessibility").and_then(|v| v.as_boolean()))
+        .unwrap_or(false)
+}
+
+/// Open System Settings at Privacy & Security > Accessibility
+#[tauri::command]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .output()
+        .map_err(|e| format!("Failed to open System Settings: {}", e))?;
+    Ok(())
+}
+
 /// Open System Settings to Input Sources panel
 #[tauri::command]
 pub fn open_input_sources_settings() -> Result<(), String> {

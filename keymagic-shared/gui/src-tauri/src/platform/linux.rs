@@ -53,6 +53,7 @@ impl LinuxBackend {
                 next_keyboard_hotkey: None,
                 previous_keyboard_hotkey: None,
                 show_switch_notice: true,
+                use_key_presses: false,
             },
             keyboards: KeyboardsConfig {
                 active: None,

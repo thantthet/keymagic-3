@@ -43,6 +43,10 @@ pub struct GeneralConfig {
     /// Show which keyboard KeyMagic switched to (the HUD or bubble).
     #[serde(default = "default_true")]
     pub show_switch_notice: bool,
+    /// macOS: where an app doesn't apply the input method's edits (Google Docs), type with
+    /// real key presses instead of falling back to composition. Needs Accessibility access.
+    #[serde(default)]
+    pub use_key_presses: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

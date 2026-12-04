@@ -688,6 +688,22 @@ pub fn set_show_switch_notice(state: State<AppState>, enabled: bool) -> Result<(
     platform.notify_settings_changed().map_err(|e| e.to_string())
 }
 
+/// macOS: whether to type with key presses where an app doesn't apply edits
+#[tauri::command]
+pub fn get_use_key_presses(state: State<AppState>) -> Result<bool, String> {
+    let config = state.get_platform().load_config().map_err(|e| e.to_string())?;
+    Ok(config.general.use_key_presses)
+}
+
+#[tauri::command]
+pub fn set_use_key_presses(state: State<AppState>, enabled: bool) -> Result<(), String> {
+    let platform = state.get_platform();
+    let mut config = platform.load_config().map_err(|e| e.to_string())?;
+    config.general.use_key_presses = enabled;
+    platform.save_config(&config).map_err(|e| e.to_string())?;
+    platform.notify_settings_changed().map_err(|e| e.to_string())
+}
+
 // Process management (Windows-specific, but we'll make it work cross-platform)
 #[tauri::command]
 pub fn run_command(command: String, args: Vec<String>) -> Result<(), String> {

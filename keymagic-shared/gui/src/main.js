@@ -620,6 +620,7 @@ function loadSettingsPage() {
   loadAutoUpdateSetting();
   loadCycleHotkeys();
   loadShowSwitchNotice();
+  loadUseKeyPresses();
   if (!platformInfo) return;
   loadKeyboardsFolder();
   if (platformInfo.features && platformInfo.features.composition_mode) {
@@ -684,6 +685,63 @@ window.toggleShowSwitchNotice = async function() {
     await invoke('set_show_switch_notice', { enabled: checkbox.checked });
   } catch (error) {
     console.error('Failed to save the switch notice setting:', error);
+    showError('Couldn\'t save the setting');
+    checkbox.checked = !checkbox.checked;
+  }
+}
+
+async function loadUseKeyPresses() {
+  const checkbox = document.getElementById('use-key-presses');
+  if (!checkbox) return;
+  try {
+    checkbox.checked = await invoke('get_use_key_presses');
+  } catch (error) {
+    console.error('Failed to load the key presses setting:', error);
+  }
+  updateKeyPressesAccess();
+}
+
+// With the setting on, say so if the input method isn't allowed under Accessibility. It
+// records that itself every couple of seconds, so keep looking while the setting is on.
+let keyPressesAccessTimer = null;
+async function updateKeyPressesAccess() {
+  const checkbox = document.getElementById('use-key-presses');
+  const row = document.getElementById('key-presses-access-row');
+  if (!checkbox || !row || !platformInfo || platformInfo.os !== 'macos') return;
+  let missing = false;
+  if (checkbox.checked) {
+    try {
+      missing = !(await invoke('input_method_has_accessibility'));
+    } catch (error) {
+      console.error('Failed to check Accessibility access:', error);
+    }
+  }
+  row.hidden = !missing;
+  // Access can be given or taken away in System Settings at any time
+  if (checkbox.checked && !keyPressesAccessTimer) {
+    keyPressesAccessTimer = setInterval(updateKeyPressesAccess, 2000);
+  } else if (!checkbox.checked && keyPressesAccessTimer) {
+    clearInterval(keyPressesAccessTimer);
+    keyPressesAccessTimer = null;
+  }
+}
+
+window.openAccessibilitySettings = async function() {
+  try {
+    await invoke('open_accessibility_settings');
+  } catch (error) {
+    console.error('Failed to open Accessibility settings:', error);
+  }
+}
+
+window.toggleUseKeyPresses = async function() {
+  const checkbox = document.getElementById('use-key-presses');
+  try {
+    await invoke('set_use_key_presses', { enabled: checkbox.checked });
+    // Give the input method a moment to see the change and record its access
+    setTimeout(updateKeyPressesAccess, 1500);
+  } catch (error) {
+    console.error('Failed to save the key presses setting:', error);
     showError('Couldn\'t save the setting');
     checkbox.checked = !checkbox.checked;
   }
