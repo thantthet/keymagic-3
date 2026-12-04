@@ -5,6 +5,7 @@ mod platform;
 mod updater;
 mod auto_update;
 mod catalog;
+mod legacy_keymagic;
 mod app_enumerator;
 
 #[cfg(target_os = "macos")]
@@ -196,6 +197,8 @@ pub fn run() {
             imk_installer::uninstall_imk_bundle,
             #[cfg(target_os = "macos")]
             imk_installer::open_input_sources_settings,
+            legacy_keymagic::find_legacy_keymagic,
+            legacy_keymagic::remove_legacy_keymagic,
             #[cfg(target_os = "linux")]
             ibus_config::get_ibus_config,
             #[cfg(target_os = "linux")]

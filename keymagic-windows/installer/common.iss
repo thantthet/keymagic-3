@@ -1,8 +1,68 @@
 ; Common functions and procedures shared between x64 and ARM64 installers
 
 [Code]
+const
+  // KeyMagic 2 was installed with Inno Setup under this AppId.
+  KeyMagic2UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5CCE823E-3D88-4DB9-AB8F-22EF19A945F4}_is1';
+
 var
   NeedWebView2: Boolean;
+  RemoveKeyMagic2: Boolean;
+  KeyMagic2Uninstaller: String;
+
+// Find KeyMagic 2's uninstaller, if KeyMagic 2 is installed.
+function FindKeyMagic2Uninstaller(var Uninstaller: String): Boolean;
+begin
+  Result := RegQueryStringValue(HKLM32, KeyMagic2UninstallKey, 'UninstallString', Uninstaller);
+  if not Result and IsWin64 then
+    Result := RegQueryStringValue(HKLM64, KeyMagic2UninstallKey, 'UninstallString', Uninstaller);
+  if not Result then
+    Result := RegQueryStringValue(HKCU, KeyMagic2UninstallKey, 'UninstallString', Uninstaller);
+  if Result then
+  begin
+    Uninstaller := RemoveQuotes(Uninstaller);
+    Result := FileExists(Uninstaller);
+  end;
+end;
+
+// Ask whether to uninstall KeyMagic 2. It's removed when installation starts,
+// so cancelling setup leaves it in place.
+procedure AskToRemoveKeyMagic2();
+begin
+  RemoveKeyMagic2 := False;
+  if WizardSilent or not FindKeyMagic2Uninstaller(KeyMagic2Uninstaller) then
+    Exit;
+  Log('Found KeyMagic 2 uninstaller: ' + KeyMagic2Uninstaller);
+  RemoveKeyMagic2 := MsgBox('KeyMagic 2 is installed on this PC.' + #13#10 + #13#10 +
+    'KeyMagic 3 replaces it, and using both at the same time can cause typing problems. ' +
+    'Uninstall KeyMagic 2 now? (Recommended)' + #13#10 + #13#10 +
+    'KeyMagic 3 uses the same .km2 keyboard files as KeyMagic 2.',
+    mbConfirmation, MB_YESNO) = IDYES;
+end;
+
+procedure UninstallKeyMagic2();
+var
+  ResultCode: Integer;
+begin
+  WizardForm.StatusLabel.Caption := 'Uninstalling KeyMagic 2...';
+  // KeyMagic 2 runs in the tray; close it so its files can be removed.
+  Exec('taskkill.exe', '/F /IM KeyMagic2.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if Exec(KeyMagic2Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+     and (ResultCode = 0) then
+    Log('KeyMagic 2 uninstalled')
+  else
+  begin
+    Log('KeyMagic 2 uninstall failed with code ' + IntToStr(ResultCode));
+    MsgBox('KeyMagic 2 couldn''t be uninstalled. You can uninstall it later from Settings > Apps > Installed apps.',
+      mbInformation, MB_OK);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssInstall) and RemoveKeyMagic2 then
+    UninstallKeyMagic2();
+end;
 
 // Convert version string to DLL suffix (e.g., "0.0.2" -> "0_0_2")
 function GetVersionSuffix(Version: String): String;
@@ -349,6 +409,8 @@ begin
         end;
     end;
   end;
+
+  AskToRemoveKeyMagic2();
 end;
 
 // Initialize uninstall

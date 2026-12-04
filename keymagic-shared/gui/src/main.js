@@ -1,6 +1,7 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 import { checkMacOSSetup } from './js/macos-setup.js';
+import { offerLegacyRemoval } from './js/legacy-keymagic.js';
 import { escapeHtml, jsArg } from './js/html.js';
 import { colorForName, keyboardIconHtml } from './js/kb-icon.js';
 import { keyboardHtml, keyOutput, allKeys, codepoints, printLayout, displayOutput } from './js/keyboard-view.js';
@@ -1995,6 +1996,8 @@ async function init() {
   
   // Check macOS setup if needed
   await checkMacOSSetup(platformInfo);
+  // Linux: offer to remove the old KeyMagic. (macOS does this after its own setup.)
+  if (platformInfo?.os === 'linux') offerLegacyRemoval(platformInfo);
   
   // Set up event listeners
   setupEventListeners();

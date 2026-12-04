@@ -1,5 +1,6 @@
 // macOS IMK setup handler
 import { escapeHtml } from './html.js';
+import { offerLegacyRemoval } from './legacy-keymagic.js';
 
 const { invoke } = window.__TAURI__.core;
 
@@ -14,21 +15,26 @@ export async function checkMacOSSetup(platformInfo) {
     try {
         const imkInfo = await invoke('check_imk_status');
         
-        // Show setup if not installed or needs update
+        // Show setup if not installed or needs update. The old KeyMagic is
+        // offered for removal once that dialog closes.
         if (!imkInfo.installed || imkInfo.needs_update) {
             showSetupDialog(imkInfo);
+            return;
         }
     } catch (error) {
         console.error('Failed to check IMK status:', error);
     }
+    offerLegacyRemoval(platformInfo);
 }
 
 const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.5 2.5L16 9.5"/></svg>';
 const ICON_ERROR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg>';
 
 function closeSetupDialog() {
+    const wasOpen = Boolean(setupDialog);
     setupDialog?.remove();
     setupDialog = null;
+    if (wasOpen) offerLegacyRemoval({ os: 'macos' });
 }
 
 function showSetupDialog(imkInfo) {
