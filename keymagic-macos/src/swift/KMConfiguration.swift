@@ -1,4 +1,5 @@
 import Foundation
+import ApplicationServices
 
 /// KeyMagic configuration management for macOS IMK
 /// Reads configuration from the same location as GUI: ~/Library/Preferences/net.keymagic/config.plist
@@ -29,6 +30,8 @@ public class KMConfiguration {
         var previousKeyboardHotkey: String?
         // Show which keyboard was switched to; nil means yes
         var showSwitchNotice: Bool?
+        // Type with key presses where an app doesn't apply edits; nil means no
+        var useKeyPresses: Bool?
         
         private enum CodingKeys: String, CodingKey {
             case startWithSystem = "start_with_system"
@@ -39,6 +42,7 @@ public class KMConfiguration {
             case nextKeyboardHotkey = "next_keyboard_hotkey"
             case previousKeyboardHotkey = "previous_keyboard_hotkey"
             case showSwitchNotice = "show_switch_notice"
+            case useKeyPresses = "use_key_presses"
         }
     }
     
@@ -137,6 +141,32 @@ public class KMConfiguration {
         }
     }
     
+    /// Whether the user chose key presses for apps that don't apply edits (Google Docs), and
+    /// macOS allows posting them (Accessibility access). Otherwise those fall back to
+    /// composition mode.
+    public var canUseKeyPresses: Bool {
+        return (config?.general.useKeyPresses ?? false) && accessibilityAllowed
+    }
+
+    /// Whether macOS lets the input method post key presses, as of the last look (every 2 s
+    /// while the setting is on).
+    private var accessibilityAllowed = false
+
+    /// AXIsProcessTrusted, and accessibility requests themselves, keep working in a running
+    /// process after the user removes it from the list. Creating an event tap that could
+    /// change events needs the same access and is checked each time, so try one.
+    private func accessibilityIsAllowed() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap,
+                                          options: .defaultTap, eventsOfInterest: mask,
+                                          callback: { _, _, event, _ in Unmanaged.passUnretained(event) },
+                                          userInfo: nil) else { return false }
+        CGEvent.tapEnable(tap: tap, enable: false)
+        CFMachPortInvalidate(tap)
+        return true
+    }
+
     /// Whether to show which keyboard was switched to (on unless turned off).
     public var showSwitchNotice: Bool {
         return config?.general.showSwitchNotice ?? true
@@ -206,6 +236,7 @@ public class KMConfiguration {
         
         // Monitor config file changes
         startMonitoringConfigChanges()
+        recordAccessibilityStatus()
     }
     
     // MARK: - Directory Management
@@ -382,6 +413,35 @@ public class KMConfiguration {
     
     // MARK: - Config File Monitoring
     private var configMonitor: DispatchSourceFileSystemObject?
+
+    // MARK: - Accessibility status for the KeyMagic app
+
+    /// The KeyMagic app can't ask macOS whether the input method has Accessibility access, so
+    /// the input method records it next to the config, and the app's key presses setting
+    /// shows it. Checked every few seconds while the setting is on, so the app sees the
+    /// change soon after the user allows it in System Settings.
+    private var recordedAccessibility: Bool?
+    private var accessibilityTimer: Timer?
+
+    private func recordAccessibilityStatus() {
+        let trusted = accessibilityIsAllowed()
+        accessibilityAllowed = trusted
+        if trusted != recordedAccessibility {
+            let status: NSDictionary = ["accessibility": trusted]
+            if status.write(to: configDir.appendingPathComponent("input-method-status.plist"), atomically: true) {
+                recordedAccessibility = trusted
+            }
+        }
+        let watch = config?.general.useKeyPresses ?? false
+        if watch && accessibilityTimer == nil {
+            accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                self?.recordAccessibilityStatus()
+            }
+        } else if !watch, let timer = accessibilityTimer {
+            timer.invalidate()
+            accessibilityTimer = nil
+        }
+    }
     
     private func startMonitoringConfigChanges() {
         let fd = open(configPath.path, O_EVTONLY)
@@ -395,7 +455,16 @@ public class KMConfiguration {
         
         configMonitor?.setEventHandler { [weak self] in
             NSLog("KeyMagic: Config file changed, reloading...")
+            let hadKeyPresses = self?.config?.general.useKeyPresses ?? false
             self?.loadConfig()
+            // Just turned on in the KeyMagic app: ask for Accessibility access now, while the
+            // user is there, never while they're typing.
+            if !hadKeyPresses, self?.config?.general.useKeyPresses ?? false,
+               !(self?.accessibilityIsAllowed() ?? false) {
+                let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
+            }
+            self?.recordAccessibilityStatus()
             
             // Post notification for other components
             NotificationCenter.default.post(

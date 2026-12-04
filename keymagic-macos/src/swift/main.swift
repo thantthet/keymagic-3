@@ -24,6 +24,10 @@ autoreleasepool {
         NSLog("Loaded MainMenu nib")
     }
     
+    // Load the configuration now, not at the first key: it records the input method's
+    // Accessibility status for the KeyMagic app's key presses setting.
+    _ = KMConfiguration.shared
+
     // Run the application
     NSApplication.shared.run()
 }
