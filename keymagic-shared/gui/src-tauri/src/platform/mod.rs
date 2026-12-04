@@ -40,6 +40,9 @@ pub struct GeneralConfig {
     /// Hotkey that switches to the previous keyboard; None or "" means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_keyboard_hotkey: Option<String>,
+    /// Show which keyboard KeyMagic switched to (the HUD or bubble).
+    #[serde(default = "default_true")]
+    pub show_switch_notice: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

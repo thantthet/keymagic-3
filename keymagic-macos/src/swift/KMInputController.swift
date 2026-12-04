@@ -1326,6 +1326,7 @@ class KMInputController: IMKInputController {
     
     
     private func showKeyboardSwitchNotification(keyboardId: String) {
+        guard KMConfiguration.shared.showSwitchNotice else { return }
         // Get keyboard name for display
         var keyboardName = keyboardId
         

@@ -199,6 +199,8 @@ pub fn run() {
             imk_installer::open_input_sources_settings,
             commands::get_cycle_hotkeys,
             commands::set_cycle_hotkey,
+            commands::get_show_switch_notice,
+            commands::set_show_switch_notice,
             legacy_keymagic::find_legacy_keymagic,
             legacy_keymagic::remove_legacy_keymagic,
             #[cfg(target_os = "linux")]

@@ -193,6 +193,16 @@
                 <div class="settings-hotkey" id="previous-keyboard-hotkey"><span class="kb-muted">Off</span></div>
                 <button class="btn btn-secondary" onclick="configureCycleHotkey('previous')">Change</button>
               </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Show the keyboard when switching</div>
+                  <div class="settings-row-sub">A brief notice with the keyboard's icon after you switch with a hotkey</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="show-switch-notice" onchange="toggleShowSwitchNotice()" aria-label="Show the keyboard when switching">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
             </div>
           </section>
 

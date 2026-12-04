@@ -672,6 +672,22 @@ pub fn set_cycle_hotkey(
     platform.notify_settings_changed().map_err(|e| e.to_string())
 }
 
+/// Whether a notice shows which keyboard KeyMagic switched to
+#[tauri::command]
+pub fn get_show_switch_notice(state: State<AppState>) -> Result<bool, String> {
+    let config = state.get_platform().load_config().map_err(|e| e.to_string())?;
+    Ok(config.general.show_switch_notice)
+}
+
+#[tauri::command]
+pub fn set_show_switch_notice(state: State<AppState>, enabled: bool) -> Result<(), String> {
+    let platform = state.get_platform();
+    let mut config = platform.load_config().map_err(|e| e.to_string())?;
+    config.general.show_switch_notice = enabled;
+    platform.save_config(&config).map_err(|e| e.to_string())?;
+    platform.notify_settings_changed().map_err(|e| e.to_string())
+}
+
 // Process management (Windows-specific, but we'll make it work cross-platform)
 #[tauri::command]
 pub fn run_command(command: String, args: Vec<String>) -> Result<(), String> {

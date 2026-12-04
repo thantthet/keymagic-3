@@ -27,6 +27,8 @@ public class KMConfiguration {
         // Hotkeys that switch to the next or previous keyboard; nil or "" is off.
         var nextKeyboardHotkey: String?
         var previousKeyboardHotkey: String?
+        // Show which keyboard was switched to; nil means yes
+        var showSwitchNotice: Bool?
         
         private enum CodingKeys: String, CodingKey {
             case startWithSystem = "start_with_system"
@@ -36,6 +38,7 @@ public class KMConfiguration {
             case updateRemindAfter = "update_remind_after"
             case nextKeyboardHotkey = "next_keyboard_hotkey"
             case previousKeyboardHotkey = "previous_keyboard_hotkey"
+            case showSwitchNotice = "show_switch_notice"
         }
     }
     
@@ -134,6 +137,11 @@ public class KMConfiguration {
         }
     }
     
+    /// Whether to show which keyboard was switched to (on unless turned off).
+    public var showSwitchNotice: Bool {
+        return config?.general.showSwitchNotice ?? true
+    }
+
     /// The next/previous keyboard hotkeys, or nil when they're off.
     public var nextKeyboardHotkey: String? {
         return config?.general.nextKeyboardHotkey.flatMap { $0.isEmpty ? nil : $0 }

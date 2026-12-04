@@ -21,6 +21,7 @@ const KEYBOARDS_KEY: &str = r"Software\KeyMagic\Keyboards";
 const SETTINGS_KEY: &str = r"Software\KeyMagic\Settings";
 const NEXT_KEYBOARD_HOTKEY_VALUE: &str = "NextKeyboardHotkey";
 const PREVIOUS_KEYBOARD_HOTKEY_VALUE: &str = "PreviousKeyboardHotkey";
+const SHOW_SWITCH_NOTICE_VALUE: &str = "ShowSwitchNotice";
 
 // Registry value names
 const DEFAULT_KEYBOARD_VALUE: &str = "DefaultKeyboard";
@@ -235,6 +236,7 @@ impl WindowsBackend {
                 update_remind_after: None,
                 next_keyboard_hotkey: None,
                 previous_keyboard_hotkey: None,
+                show_switch_notice: true,
             },
             keyboards: KeyboardsConfig {
                 active: None,
@@ -309,6 +311,10 @@ impl Platform for WindowsBackend {
 
             if let Ok(previous) = settings_key.get_value::<String, _>(PREVIOUS_KEYBOARD_HOTKEY_VALUE) {
                 config.general.previous_keyboard_hotkey = Some(previous).filter(|h| !h.is_empty());
+            }
+
+            if let Ok(show) = settings_key.get_value::<u32, _>(SHOW_SWITCH_NOTICE_VALUE) {
+                config.general.show_switch_notice = show != 0;
             }
             
             // Active keyboard is stored with DefaultKeyboard name
@@ -407,6 +413,8 @@ impl Platform for WindowsBackend {
         if let Some(ref last_scanned) = config.general.last_scanned_version {
             settings_key.set_value("LastScannedVersion", last_scanned)?;
         }
+
+        settings_key.set_value(SHOW_SWITCH_NOTICE_VALUE, &(config.general.show_switch_notice as u32))?;
 
         // The text service reads these when it registers its hotkeys.
         for (name, value) in [

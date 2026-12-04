@@ -1364,6 +1364,10 @@ show_switch_notice(KeyMagicEngine* engine, const gchar* keyboard_id)
 {
     gchar* message = NULL;
     KeyMagicConfig* config = keymagic_config_load(engine->config_path);
+    if (config && !config->show_switch_notice) {
+        keymagic_config_free(config);
+        return;
+    }
     if (config) {
         InstalledKeyboard* kb_info = keymagic_config_get_keyboard_info(config, keyboard_id);
         if (kb_info && kb_info->name) {

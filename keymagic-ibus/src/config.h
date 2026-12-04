@@ -34,6 +34,7 @@ typedef struct {
     gchar* update_remind_after;         /* ISO 8601 timestamp or NULL */
     gchar* next_keyboard_hotkey;        /* Hotkey for the next keyboard, NULL or "" = off */
     gchar* previous_keyboard_hotkey;    /* Hotkey for the previous keyboard, NULL or "" = off */
+    gboolean show_switch_notice;        /* Show "Switched to" after switching (default TRUE) */
     
     /* Keyboard settings */
     gchar* active_keyboard;             /* keyboards.active - ID of current keyboard */

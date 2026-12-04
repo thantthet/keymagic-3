@@ -619,6 +619,7 @@ async function loadSettings() {
 function loadSettingsPage() {
   loadAutoUpdateSetting();
   loadCycleHotkeys();
+  loadShowSwitchNotice();
   if (!platformInfo) return;
   loadKeyboardsFolder();
   if (platformInfo.features && platformInfo.features.composition_mode) {
@@ -664,6 +665,27 @@ async function loadCycleHotkeys() {
     if (!element) continue;
     const display = cycleHotkeys[`${direction}_display`];
     element.innerHTML = display ? keycapsHtml(display) : '<span class="kb-muted">Off</span>';
+  }
+}
+
+async function loadShowSwitchNotice() {
+  const checkbox = document.getElementById('show-switch-notice');
+  if (!checkbox) return;
+  try {
+    checkbox.checked = await invoke('get_show_switch_notice');
+  } catch (error) {
+    console.error('Failed to load the switch notice setting:', error);
+  }
+}
+
+window.toggleShowSwitchNotice = async function() {
+  const checkbox = document.getElementById('show-switch-notice');
+  try {
+    await invoke('set_show_switch_notice', { enabled: checkbox.checked });
+  } catch (error) {
+    console.error('Failed to save the switch notice setting:', error);
+    showError('Couldn\'t save the setting');
+    checkbox.checked = !checkbox.checked;
   }
 }
 

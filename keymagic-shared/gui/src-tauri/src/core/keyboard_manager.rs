@@ -101,6 +101,7 @@ impl KeyboardManager {
                     update_remind_after: None,
                     next_keyboard_hotkey: None,
                     previous_keyboard_hotkey: None,
+                    show_switch_notice: true,
                 },
                 keyboards: crate::platform::KeyboardsConfig {
                     active: None,

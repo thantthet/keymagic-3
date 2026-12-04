@@ -1230,9 +1230,22 @@ bool CKeyMagicTextService::GetCaretRect(ITfContext* pic, RECT* rect)
 // Load a keyboard, show its name, and tell the tray manager, which updates
 // the registry (the text service may run in containerized hosts and doesn't
 // write it).
+// The "Show the keyboard when switching" setting (on unless turned off)
+static bool SwitchNoticeEnabled()
+{
+    DWORD show = 1;
+    RegistryUtils::ReadKeyMagicSetting(L"ShowSwitchNotice", show);
+    return show != 0;
+}
+
 void CKeyMagicTextService::SwitchToKeyboard(const std::wstring& keyboardId)
 {
     LoadKeyboardByID(keyboardId);
+    if (!SwitchNoticeEnabled())
+    {
+        NotifyTrayManagerKeyboardChange();
+        return;
+    }
 
     std::wstring displayName = keyboardId;
     std::vector<BYTE> icon;
@@ -1308,7 +1321,9 @@ void CKeyMagicTextService::SwitcherClose(bool pick, bool revert)
     m_switcherIds.clear();
     m_switcherNames.clear();
     m_switcherIcons.clear();
-    KeyMagicHUD::GetInstance().HideList(!target.empty());
+    // Only expect a notice after the list when notices are on, or the notice
+    // window would skip the next unrelated one.
+    KeyMagicHUD::GetInstance().HideList(!target.empty() && SwitchNoticeEnabled());
     if (!target.empty())
     {
         // Already switched on the key press; this shows the notice when the

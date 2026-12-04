@@ -43,6 +43,7 @@ keymagic_config_load(const gchar* config_path)
     config->check_for_updates = TRUE;
     config->last_update_check = NULL;
     config->next_keyboard_hotkey = NULL;
+    config->show_switch_notice = TRUE;
     config->previous_keyboard_hotkey = NULL;
     config->last_scanned_version = NULL;
     config->update_remind_after = NULL;
@@ -83,6 +84,11 @@ keymagic_config_load(const gchar* config_path)
         if (datum.ok) {
             config->update_remind_after = g_strdup(datum.u.s);
             free(datum.u.s);
+        }
+
+        datum = toml_bool_in(general, "show_switch_notice");
+        if (datum.ok) {
+            config->show_switch_notice = datum.u.b ? TRUE : FALSE;
         }
 
         datum = toml_string_in(general, "next_keyboard_hotkey");
@@ -450,6 +456,8 @@ keymagic_config_save(const gchar* config_path, const KeyMagicConfig* config)
         g_string_append_printf(toml_str, "update_remind_after = \"%s\"\n", 
                               config->update_remind_after);
     }
+    g_string_append_printf(toml_str, "show_switch_notice = %s\n",
+                          config->show_switch_notice ? "true" : "false");
     if (config->next_keyboard_hotkey && *config->next_keyboard_hotkey) {
         g_string_append_printf(toml_str, "next_keyboard_hotkey = \"%s\"\n",
                               config->next_keyboard_hotkey);
