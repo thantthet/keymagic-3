@@ -674,8 +674,9 @@ body {
 }
 
 .kb-list-col {
-  width: 380px;
-  flex: none;
+  /* Gives up width before the detail pane does (narrow windows) */
+  flex: 0 1 380px;
+  min-width: 250px;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--separator);
@@ -856,7 +857,8 @@ body {
 /* Detail pane */
 .kb-detail {
   flex: 1;
-  min-width: 0;
+  min-width: 280px;
+  container-type: inline-size;
   overflow-y: auto;
   background: var(--pane);
   padding: 28px;
@@ -889,7 +891,8 @@ body {
   font-size: 22px;
   font-weight: 700;
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  /* Not "anywhere": that lets the title shrink to one character per line */
+  overflow-wrap: break-word;
 }
 
 .kb-detail-title p {
@@ -992,6 +995,85 @@ body {
 
 .kb-detail-footer .spacer {
   flex: 1;
+}
+
+/* A narrow detail pane (small window): the status goes under the title, less padding */
+@container (max-width: 420px) {
+  .kb-detail-header {
+    flex-wrap: wrap;
+  }
+
+  .kb-detail-title {
+    flex-basis: calc(100% - 80px);
+  }
+
+  .kb-detail-footer {
+    flex-wrap: wrap;
+  }
+
+  .kb-info-label {
+    width: 72px;
+  }
+
+  /* A row that doesn't fit (hotkey keys + Change) wraps instead of overlapping */
+  .kb-info-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .kb-info-value {
+    flex: 1 1 auto;
+  }
+
+  .kb-info-row .kb-link {
+    margin-left: auto;
+  }
+}
+
+/* Keep "Default" whole beside the hotkey keys (the value cell may break anywhere, for file names) */
+.kb-info-value .kb-hint {
+  white-space: nowrap;
+}
+
+/* Narrow windows: the sidebar collapses to icons (names in tooltips), leaving room for
+   the keyboard list and its details */
+@media (max-width: 900px) {
+  .sidebar {
+    width: 56px;
+    padding: 12px 8px;
+  }
+
+  .nav-item {
+    justify-content: center;
+    padding: 8px 0;
+  }
+
+  .nav-item span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .nav-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .sidebar-section-header {
+    height: 0;
+    padding: 0;
+    margin: 0 6px 8px;
+    border-top: 1px solid var(--separator);
+    font-size: 0;
+  }
+
+  /* The traffic lights now reach over the content: start the list header below them */
+  .platform-macos .kb-list-header {
+    padding-top: 36px;
+  }
 }
 
 
