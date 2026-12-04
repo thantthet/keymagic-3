@@ -508,7 +508,12 @@ class KMInputController: IMKInputController {
             } else {
                 // Just insert text without deletion
                 LOG_TEXT("Direct mode - inserting text", textToInsert)
-                let caret = client.selectedRange()
+                // A character the previous key marked may still be marked (typed fast). Take
+                // the caret after it (Chromium reports it as selected), then commit it, so
+                // insertText / setMarkedText below doesn't replace it. Not "now": committing
+                // with its range during a key makes Chromium add it again.
+                let caret = caretRange(client)
+                commitPendingMarked(client: client)
                 LOG_DEBUG("Insert at \(caret), marked \(client.markedRange())")
                 if caret.location == 0 || caret.location == NSNotFound || caret.length > 0 {
                     // The start of an empty field, a selection, or no caret: mark it, so an
@@ -775,6 +780,7 @@ class KMInputController: IMKInputController {
                              replacementRange: replacing)
         pendingMarked = (text, client)
         pendingMarkedSerial += 1
+        pendingMarkedCommit?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, let pending = self.pendingMarked else { return }
             self.commitPendingMarked(client: pending.client)
