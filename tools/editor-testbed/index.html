@@ -57,6 +57,27 @@
   .mount .ql-toolbar { border: 0; border-bottom: 1px solid var(--line); }
   .mount .ql-container { border: 0; font: inherit; }
   .mount .DraftEditor-root { font: inherit; }
+  /* Docs-style: the page draws the text; typing goes to a hidden iframe at the caret */
+  .mount .docs { position: relative; min-height: 94px; padding: 8px; cursor: text; }
+  .docs .page { white-space: pre-wrap; word-break: break-word; min-height: 1.4em; }
+  .docs .page u { text-decoration-thickness: 1px; }
+  .docs .caret { display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; }
+  .mount:focus-within .docs .caret { border-left: 1.5px solid #000; margin-right: -1.5px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { border-color: transparent; } }
+  .docs-target { position: absolute; width: 40px; height: 24px; border: 0; opacity: 0; pointer-events: none; }
+  /* Sheets-style grid */
+  .mount .sheet { position: relative; padding: 6px; font-size: 16px; }
+  .sheet .grid { display: grid; grid-template-columns: 28px repeat(4, 1fr); outline: 0; }
+  .sheet .grid > div { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); height: 30px;
+           padding: 2px 4px; overflow: hidden; white-space: nowrap; }
+  .sheet .grid > .hdr { background: #f0f0f2; font: 11px system-ui; color: var(--muted); text-align: center; line-height: 26px; }
+  .sheet .grid > .sel { outline: 2px solid #1a73e8; outline-offset: -2px; }
+  .sheet .cell-editor { position: absolute; background: #fff; outline: 2px solid #1a73e8; padding: 2px 4px;
+           min-height: 30px; white-space: pre-wrap; z-index: 1; }
+  .sheet .cell-editor.idle { opacity: 0; z-index: -1; }
+  .panel-opt { padding: 0 10px 6px; font-size: 11px; color: var(--muted); }
+  .panel-opt select { font: inherit; }
+  .mount .jss-host { padding: 6px; font-size: 14px; overflow: auto; }
   .info { padding: 6px 10px 0; display: grid; grid-template-columns: 64px 1fr; gap: 2px 6px; align-items: baseline; }
   .info > span:nth-child(odd) { color: var(--muted); font-size: 11px; }
   .text { font: 18px var(--myanmar); word-break: break-all; min-height: 1.4em; }
@@ -178,8 +199,8 @@ function log(p, kind, msg) {
   p.logEl.scrollTop = p.logEl.scrollHeight;
 }
 
-function hookEvents(p) {
-  const m = p.mount;
+// m: the panel's mount, or the document of an iframe inside it (events don't cross frames)
+function hookEvents(p, m = p.mount) {
   const key = (e) => `key=${fmt(e.key)} code=${e.code} keyCode=${e.keyCode}` +
     `${e.isComposing ? ' composing' : ''}${e.repeat ? ' repeat' : ''}` +
     `${e.shiftKey ? ' shift' : ''}${e.altKey ? ' alt' : ''}${e.ctrlKey ? ' ctrl' : ''}${e.metaKey ? ' meta' : ''}`;
@@ -199,7 +220,9 @@ function hookEvents(p) {
   }
   m.addEventListener('paste', (e) => log(p, 'paste', fmt(e.clipboardData?.getData('text/plain'))), true);
   // Editors that change their text without an input event (React state, programmatic edits)
-  new MutationObserver(() => schedule(p)).observe(m, { subtree: true, childList: true, characterData: true });
+  if (m === p.mount) {
+    new MutationObserver(() => schedule(p)).observe(m, { subtree: true, childList: true, characterData: true });
+  }
 }
 
 document.addEventListener('selectionchange', () => {
@@ -459,6 +482,217 @@ editor('draft', 'Draft.js', 'older Facebook editors, many 2016–2020 React apps
     text: () => state.getCurrentContent().getPlainText(),
     clear: () => setState(EditorState.createEmpty()),
     focus: () => host.querySelector('[contenteditable]')?.focus(),
+  };
+});
+
+// ---------- imitations of Google Docs and Google Sheets ----------
+// These copy how those apps take keyboard input, not the apps themselves. Use them to tell
+// whether a problem comes from that input pattern; check the real apps too.
+
+editor('docs', 'Docs-style canvas (imitation)',
+  'typing goes to a hidden iframe that is emptied after each insert; the page draws the text, as in Google Docs',
+  async (host, p) => {
+  host.className = 'docs';
+  const page = document.createElement('div');
+  page.className = 'page';
+  const frame = document.createElement('iframe');
+  frame.className = 'docs-target';
+  frame.title = 'text event target';
+  frame.srcdoc = '<!DOCTYPE html><body contenteditable="true" spellcheck="false" ' +
+    'style="margin:0;font:16px sans-serif;white-space:pre"></body>';
+  const loaded = new Promise((r) => { frame.onload = r; });
+  host.append(page, frame);
+  await loaded;
+  const d = frame.contentDocument, target = d.body;
+  hookEvents(p, d);
+
+  let text = '', caret = 0, comp = '';
+  const draw = () => {
+    const mark = document.createElement('span');
+    mark.className = 'caret';
+    const parts = [text.slice(0, caret)];
+    if (comp) { const u = document.createElement('u'); u.textContent = comp; parts.push(u); }
+    page.replaceChildren(...parts, mark, text.slice(caret));
+    // Keep the hidden target at the caret, so the input method's candidate window shows there
+    const r = mark.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    frame.style.left = `${r.left - hr.left}px`;
+    frame.style.top = `${r.top - hr.top}px`;
+    schedule(p);
+  };
+  const insert = (s) => { text = text.slice(0, caret) + s + text.slice(caret); caret += s.length; draw(); };
+  // Like Docs, take what was typed into the target and empty it: the target never holds
+  // earlier text, so an input method can't select and replace what's already on the page
+  const take = () => { const s = target.textContent; target.textContent = ''; return s; };
+
+  d.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    const k = e.key;
+    if (k === 'Backspace') {
+      e.preventDefault();
+      if (caret > 0) { text = text.slice(0, caret - 1) + text.slice(caret); caret--; draw(); }
+    } else if (k === 'Delete') {
+      e.preventDefault(); text = text.slice(0, caret) + text.slice(caret + 1); draw();
+    } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      e.preventDefault(); caret = Math.max(0, Math.min(text.length, caret + (k === 'ArrowLeft' ? -1 : 1))); draw();
+    } else if (k === 'Home' || k === 'End') {
+      e.preventDefault(); caret = k === 'Home' ? 0 : text.length; draw();
+    } else if (k === 'Enter') {
+      e.preventDefault(); insert('\n');
+    }
+  });
+  d.addEventListener('input', (e) => {
+    if (e.isComposing) { comp = target.textContent; draw(); return; }
+    comp = '';
+    const s = take();
+    if (s) insert(s); else draw();
+  });
+  d.addEventListener('compositionend', () => {
+    comp = '';
+    const s = take();
+    if (s) insert(s); else draw();
+  });
+  const focus = () => { frame.contentWindow.focus(); target.focus(); };
+  host.addEventListener('mousedown', (e) => { e.preventDefault(); focus(); });
+  draw();
+  return {
+    text: () => text,
+    clear: () => { text = ''; caret = 0; comp = ''; target.textContent = ''; draw(); },
+    focus,
+  };
+});
+
+editor('sheet', 'Sheets-style grid (imitation)',
+  'a selected cell starts editing when text arrives; switch to "key press" for grids that start on keydown',
+  (host, p) => {
+  host.className = 'sheet';
+  const ROWS = 4, COLS = 4;
+  const cells = Array.from({ length: ROWS }, () => Array(COLS).fill(''));
+  let r = 0, c = 0, editing = false, last = '';
+  let mode = 'input';
+
+  const pick = document.createElement('label');
+  pick.className = 'panel-opt';
+  pick.innerHTML = 'start editing on <select><option value="input">typed text (Google Sheets)</option>' +
+    '<option value="keydown">key press (jspreadsheet)</option></select>';
+  p.root.querySelector('.head').after(pick);
+
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  grid.tabIndex = 0;
+  const editorEl = document.createElement('div');
+  editorEl.className = 'cell-editor idle';
+  editorEl.contentEditable = 'true';
+  editorEl.spellcheck = false;
+  host.append(grid, editorEl);
+
+  const cellEl = (rr, cc) => grid.children[(rr + 1) * (COLS + 1) + cc + 1];
+  function render() {
+    grid.replaceChildren();
+    const hdr = (t) => { const h = document.createElement('div'); h.className = 'hdr'; h.textContent = t; grid.append(h); };
+    hdr('');
+    for (let cc = 0; cc < COLS; cc++) hdr(String.fromCharCode(65 + cc));
+    for (let rr = 0; rr < ROWS; rr++) {
+      hdr(String(rr + 1));
+      for (let cc = 0; cc < COLS; cc++) {
+        const d = document.createElement('div');
+        d.textContent = cells[rr][cc];
+        if (rr === r && cc === c) d.className = 'sel';
+        d.addEventListener('mousedown', (e) => { e.preventDefault(); if (editing) commit(); select(rr, cc); });
+        grid.append(d);
+      }
+    }
+    const el = cellEl(r, c);
+    Object.assign(editorEl.style, {
+      left: `${el.offsetLeft}px`, top: `${el.offsetTop}px`, minWidth: `${el.offsetWidth}px`,
+    });
+  }
+  // Google Sheets keeps its cell editor focused but hidden while a cell is only selected,
+  // so the first typed text (or composition) lands in it. Grids like jspreadsheet focus the
+  // grid instead and open an editor from the keydown.
+  function rest() {
+    editorEl.classList.add('idle');
+    editorEl.textContent = '';
+    if (mode === 'input') editorEl.focus(); else grid.focus();
+  }
+  function select(rr, cc) {
+    r = Math.max(0, Math.min(ROWS - 1, rr)); c = Math.max(0, Math.min(COLS - 1, cc));
+    render(); rest();
+  }
+  function startEditing(keep) {
+    editing = true;
+    editorEl.classList.remove('idle');
+    if (keep) editorEl.textContent = cells[r][c];
+    editorEl.focus();
+    if (keep) getSelection().selectAllChildren(editorEl), getSelection().collapseToEnd();
+    schedule(p);
+  }
+  function commit() {
+    cells[r][c] = last = editorEl.innerText.replace(/\n$/, '');
+    editing = false;
+    schedule(p);
+  }
+  const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
+  editorEl.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (editing) {
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault(); commit();
+        e.key === 'Enter' ? select(r + 1, c) : select(r, c + 1);
+      } else if (e.key === 'Escape') { e.preventDefault(); editing = false; select(r, c); schedule(p); }
+      return;
+    }
+    if (moves[e.key]) { e.preventDefault(); select(r + moves[e.key][0], c + moves[e.key][1]); }
+    else if (e.key === 'Enter') { e.preventDefault(); startEditing(true); }
+    else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); cells[r][c] = ''; render(); }
+  });
+  // Typed-text mode: text arriving in the hidden editor opens it
+  const open = () => { if (!editing) { editing = true; editorEl.classList.remove('idle'); schedule(p); } };
+  editorEl.addEventListener('compositionstart', open);
+  editorEl.addEventListener('input', open);
+  editorEl.addEventListener('input', () => schedule(p));
+
+  // Key-press mode: the grid has focus; a printable key opens the editor and moves focus to
+  // it, and the browser then delivers the key's text there
+  grid.addEventListener('keydown', (e) => {
+    if (moves[e.key]) { e.preventDefault(); select(r + moves[e.key][0], c + moves[e.key][1]); return; }
+    if (e.key === 'Enter') { e.preventDefault(); startEditing(true); return; }
+    if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); cells[r][c] = ''; render(); return; }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) startEditing(false);
+  });
+  pick.querySelector('select').addEventListener('change', (e) => {
+    mode = e.target.value; editing = false; select(r, c);
+    log(p, 'mode', mode);
+  });
+
+  render();
+  return {
+    // While editing: the editor's text. Otherwise: the last committed cell.
+    text: () => (editing ? editorEl.innerText.replace(/\n$/, '') : last),
+    clear: () => { for (const row of cells) row.fill(''); last = ''; editing = false; r = c = 0; render(); rest(); },
+    focus: () => rest(),
+  };
+});
+
+editor('jspreadsheet', 'jspreadsheet CE', 'a real grid that starts editing on keydown', async (host) => {
+  host.className = 'jss-host';
+  for (const href of ['https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.css',
+                      'https://cdn.jsdelivr.net/npm/jspreadsheet-ce@4.15.0/dist/jspreadsheet.css']) {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.append(l);
+  }
+  // An ES module: as a plain script, Monaco's AMD loader would claim it
+  const { default: jspreadsheet } = await import('https://esm.sh/jspreadsheet-ce@4.15.0?deps=jsuites@5.13.5');
+  let last = '';
+  const sheet = jspreadsheet(host, {
+    data: [['', '', ''], ['', '', ''], ['', '', '']],
+    columns: [{ width: 120 }, { width: 120 }, { width: 120 }],
+    onchange: (el, cell, x, y, value) => { last = String(value); },
+  });
+  const editing = () => host.querySelector('td.editor input, td.editor textarea, td.editor [contenteditable]');
+  return {
+    text: () => { const ed = editing(); return ed ? (ed.value ?? ed.textContent) : last; },
+    clear: () => { sheet.setData([['', '', ''], ['', '', ''], ['', '', '']]); last = ''; },
+    focus: () => sheet.updateSelectionFromCoords(0, 0, 0, 0),
   };
 });
 
