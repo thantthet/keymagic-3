@@ -343,6 +343,10 @@ STDAPI CKeyMagicTextService::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMg
             else if (m_pEngine && pContext)
             {
                 DEBUG_LOG(L"Syncing engine with document on focus change");
+                // Another field: what KeyMagic knew about the last one doesn't apply
+                m_clusterBackspace = false;
+                m_textBeforeCaretKnown = false;
+                m_deletionCheck.active = false;
                 
                 // Create edit session to read document and sync engine
                 if (m_useCompositionEditSession)
@@ -927,6 +931,8 @@ STDAPI CKeyMagicTextService::OnEndEdit(ITfContext *pic, TfEditCookie ecReadOnly,
         
         // If we get here, it's a genuine user-initiated selection change
         DEBUG_LOG(L"Selection changed by user - syncing engine with document");
+        m_textBeforeCaretKnown = false;
+        m_deletionCheck.active = false;
         
         // Sync engine with document at new cursor position
         if (pic && m_pEngine)
@@ -982,6 +988,8 @@ STDAPI CKeyMagicTextService::OnMouseEvent(ULONG uEdge, ULONG uQuadrant, DWORD dw
     {
         DEBUG_LOG(L"Mouse click detected - syncing engine with document");
         m_pendingReplay.active = false;  // a click isn't the field opened by that key
+        m_textBeforeCaretKnown = false;  // the caret may have moved
+        m_deletionCheck.active = false;
         
         if (m_pTextEditContext && m_pEngine)
         {

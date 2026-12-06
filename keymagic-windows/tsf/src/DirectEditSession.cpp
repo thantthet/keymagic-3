@@ -1,4 +1,5 @@
 #include "DirectEditSession.h"
+#include <algorithm>
 #include "KeyMagicTextService.h"
 #include "Debug.h"
 #include "Globals.h"
@@ -89,6 +90,158 @@ void CDirectEditSession::SetKeyData(WPARAM wParam, LPARAM lParam, BOOL *pfEaten)
     m_pfEaten = pfEaten;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Character clusters, from Windows' ICU (icu.dll, Windows 10 1903 and later; icuuc.dll before).
+// Loaded at run time: without it, the cluster handling below is skipped.
+namespace
+{
+    typedef void *(__cdecl *UbrkOpenFn)(int type, const char *locale, const wchar_t *text, int32_t length, int *status);
+    typedef int32_t(__cdecl *UbrkPosFn)(void *iterator);
+    typedef void(__cdecl *UbrkCloseFn)(void *iterator);
+
+    struct IcuBreaks
+    {
+        UbrkOpenFn open = nullptr;
+        UbrkPosFn first = nullptr;
+        UbrkPosFn next = nullptr;
+        UbrkCloseFn close = nullptr;
+    };
+
+    const IcuBreaks &Icu()
+    {
+        static IcuBreaks icu = []
+        {
+            IcuBreaks loaded;
+            HMODULE module = LoadLibraryW(L"icu.dll");
+            if (!module)
+                module = LoadLibraryW(L"icuuc.dll");
+            if (module)
+            {
+                loaded.open = reinterpret_cast<UbrkOpenFn>(GetProcAddress(module, "ubrk_open"));
+                loaded.first = reinterpret_cast<UbrkPosFn>(GetProcAddress(module, "ubrk_first"));
+                loaded.next = reinterpret_cast<UbrkPosFn>(GetProcAddress(module, "ubrk_next"));
+                loaded.close = reinterpret_cast<UbrkCloseFn>(GetProcAddress(module, "ubrk_close"));
+            }
+            if (!loaded.open || !loaded.first || !loaded.next || !loaded.close)
+                loaded = IcuBreaks();
+            return loaded;
+        }();
+        return icu;
+    }
+
+    // Where the text's character clusters start, plus its end (UTF-16 offsets); empty without ICU
+    std::vector<size_t> ClusterBoundaries(const std::wstring &text)
+    {
+        std::vector<size_t> boundaries;
+        const IcuBreaks &icu = Icu();
+        if (!icu.open)
+            return boundaries;
+        int status = 0;
+        const int UBRK_CHARACTER = 0, UBRK_DONE = -1;
+        void *iterator = icu.open(UBRK_CHARACTER, "", text.c_str(), static_cast<int32_t>(text.size()), &status);
+        if (!iterator || status > 0)
+        {
+            if (iterator)
+                icu.close(iterator);
+            return boundaries;
+        }
+        for (int32_t position = icu.first(iterator); position != UBRK_DONE; position = icu.next(iterator))
+            boundaries.push_back(static_cast<size_t>(position));
+        icu.close(iterator);
+        return boundaries;
+    }
+
+    // How to turn `from` (the text before the caret) into `to` in a field whose Backspace deletes
+    // a whole cluster: backspaces over the clusters that change, then type the rest of `to`.
+    // For "...ာ်‌ေ" (ာ်‌ေ is one cluster) to "...ာ်တေ": one backspace, then "ာ်တေ".
+    bool ClusterSteps(const std::wstring &from, const std::wstring &to, int &backspaces, std::wstring &type)
+    {
+        std::vector<size_t> boundaries = ClusterBoundaries(from);
+        if (boundaries.empty())
+            return false;
+        size_t common = 0;
+        while (common < from.size() && common < to.size() && from[common] == to[common])
+            common++;
+        size_t start = 0;
+        for (size_t boundary : boundaries)
+            if (boundary <= common)
+                start = boundary;
+        backspaces = 0;
+        for (size_t boundary : boundaries)
+            if (boundary > start)
+                backspaces++;
+        type = to.substr(start);
+        return true;
+    }
+
+    // `text` with its last `count` clusters removed, as `count` cluster backspaces leave it
+    std::wstring WithoutLastClusters(const std::wstring &text, int count)
+    {
+        std::vector<size_t> boundaries = ClusterBoundaries(text);
+        if (boundaries.empty())
+            return text;
+        int index = static_cast<int>(boundaries.size()) - 1 - count;
+        return text.substr(0, index > 0 ? boundaries[index] : 0);
+    }
+
+    const int TEXT_WINDOW = 64;  // units of text before the caret that KeyMagic reads and keeps
+
+    // Whether the text before the caret (`actual`, read) is `expected`. Both are windows of at
+    // most TEXT_WINDOW units; one shorter than that is the whole text before the caret.
+    bool SameTextBeforeCaret(const std::wstring &actual, const std::wstring &expected)
+    {
+        if (actual.size() < TEXT_WINDOW && expected.size() < TEXT_WINDOW)
+            return actual == expected;
+        size_t length = (std::min)(actual.size(), expected.size());
+        return length >= 16 && actual.compare(actual.size() - length, length, expected, expected.size() - length, length) == 0;
+    }
+
+    std::wstring LastUnits(const std::wstring &text)
+    {
+        return text.size() > TEXT_WINDOW ? text.substr(text.size() - TEXT_WINDOW) : text;
+    }
+}
+
+// The last edit with backspaces, checked once KeyMagic's keys are in: did each Backspace delete
+// one unit, as asked, or a whole character cluster? Slate (Discord's message box) deletes a
+// cluster, and Chromium puts a ZWNJ in the cluster before it, so deleting ZWNJ+ေ after တော်
+// takes တော် too. Then put back what was lost and use cluster backspaces in this field. If a
+// field marked so deletes as asked after all, stop. Returns true if it repaired.
+bool CDirectEditSession::CheckDeletion(const std::wstring &textBeforeCaret)
+{
+    auto &service = *m_pTextService;
+    auto check = service.m_deletionCheck;
+    service.m_deletionCheck.active = false;
+    if (!check.active || GetTickCount() - check.time > 3000)
+        return false;
+
+    const std::wstring &asked = check.asked;
+    if (SameTextBeforeCaret(textBeforeCaret, asked))
+        return false;
+    if (service.m_clusterBackspace)
+    {
+        DEBUG_LOG(L"Cluster backspaces didn't give the expected text - deleting as asked again in this field");
+        service.m_clusterBackspace = false;
+        return false;
+    }
+
+    const std::wstring &perCluster = check.perCluster;
+    int backspaces = 0;
+    std::wstring type;
+    if (perCluster == asked || !SameTextBeforeCaret(textBeforeCaret, perCluster) ||
+        !ClusterSteps(perCluster, asked, backspaces, type))
+        return false;
+
+    DEBUG_LOG_TEXT(L"Backspaces deleted whole clusters - repairing, cluster backspaces in this field from now on; typing", type);
+    service.m_clusterBackspace = true;
+    SendBackspaces(backspaces, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+    SendUnicodeText(type, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+    service.m_textBeforeCaret = LastUnits(asked);
+    service.m_textBeforeCaretKnown = true;
+    return true;
+}
+
 // Process key implementation
 HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
 {
@@ -130,6 +283,29 @@ HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
             replayed = ReplayPendingKey(before);
     }
 
+    // KeyMagic's keys are in when nothing was sent lately: then the document's text is current.
+    // Check the last edit with backspaces, and refresh KeyMagic's copy of the text.
+    auto &service = *m_pTextService;
+    bool idle = service.m_lastSendInputTime == 0 || GetTickCount() - service.m_lastSendInputTime > 100;
+    if (!replayed && idle)
+    {
+        std::wstring before;
+        if (SUCCEEDED(ReadDocumentSuffix(ec, TEXT_WINDOW, before)))
+        {
+            if (CheckDeletion(before))
+            {
+                // Repaired: the engine continues from the repaired text, not the document's yet
+                keymagic_engine_set_composition(m_pEngine,
+                    KeyMagicUtils::ConvertUtf16ToUtf8(service.m_textBeforeCaret).c_str());
+            }
+            else
+            {
+                service.m_textBeforeCaret = before;
+                service.m_textBeforeCaretKnown = true;
+            }
+        }
+    }
+
     // Process with engine
     ProcessKeyOutput output = {0};
     
@@ -158,23 +334,73 @@ HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
     if (!replayed && output.action_type != 0 && TryTsfEdit(ec, output.delete_count, outputText))
     {
         // Applied through TSF, nothing to inject
+        service.m_textBeforeCaretKnown = false;
     }
     else if (output.action_type != 0) // Not None
     {
-        // Handle backspace count
-        if (output.delete_count > 0)
+        int deleteCount = output.delete_count;
+        bool known = service.m_textBeforeCaretKnown &&
+                     deleteCount <= static_cast<int>(service.m_textBeforeCaret.size());
+        std::wstring before = known ? service.m_textBeforeCaret : std::wstring();
+        std::wstring after = known ? before.substr(0, before.size() - deleteCount) + outputText : std::wstring();
+        // The user's own Backspace deleting: the field deletes as it does for any Backspace
+        bool userDeletes = m_wParam == VK_BACK && outputText.empty();
+        int backspaces = 0;
+        std::wstring type;
+
+        if (deleteCount > 0 && !userDeletes && known && service.m_clusterBackspace &&
+            ClusterSteps(before, after, backspaces, type))
         {
-            DEBUG_LOG(L"Sending " + std::to_wstring(output.delete_count) + L" backspaces");
-            SendBackspaces(output.delete_count, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+            // This field deletes whole clusters: delete the clusters that change, retype the rest
+            DEBUG_LOG(L"Cluster backspaces: " + std::to_wstring(backspaces));
+            DEBUG_LOG_TEXT(L"Then typing", type);
+            SendBackspaces(backspaces, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+            SendUnicodeText(type, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
         }
-        
-        // Handle text insertion
-        if (output.text && strlen(output.text) > 0)
+        else
         {
-            std::wstring textToInsert = KeyMagicUtils::ConvertUtf8ToUtf16(output.text);
-            DEBUG_LOG_TEXT(L"Sending text", textToInsert);
-            SendUnicodeText(textToInsert, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+            if (deleteCount > 0)
+            {
+                DEBUG_LOG(L"Sending " + std::to_wstring(deleteCount) + L" backspaces");
+                SendBackspaces(deleteCount, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+            }
+            if (!outputText.empty())
+            {
+                DEBUG_LOG_TEXT(L"Sending text", outputText);
+                SendUnicodeText(outputText, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+            }
         }
+
+        // Check edits with backspaces once KeyMagic's keys are in (a later key with nothing sent
+        // lately), for both ways a field may delete. Later edits apply to both, so typing fast
+        // only delays the check.
+        auto &check = service.m_deletionCheck;
+        if (!known || userDeletes)
+        {
+            check.active = false;
+        }
+        else if (check.active)
+        {
+            check.asked = LastUnits(check.asked.substr(0, check.asked.size() - (std::min)(static_cast<size_t>(deleteCount), check.asked.size())) + outputText);
+            check.perCluster = LastUnits(WithoutLastClusters(check.perCluster, deleteCount) + outputText);
+        }
+        else if (deleteCount > 0)
+        {
+            check.active = true;
+            check.asked = LastUnits(after);
+            check.perCluster = LastUnits(WithoutLastClusters(before, deleteCount) + outputText);
+            check.time = GetTickCount();
+        }
+        // KeyMagic's copy follows its edits (a user's Backspace may delete a whole cluster)
+        service.m_textBeforeCaretKnown = known && !userDeletes;
+        if (service.m_textBeforeCaretKnown)
+            service.m_textBeforeCaret = LastUnits(after);
+    }
+    else
+    {
+        // The key goes to the app (or nothing changes): the text before the caret may change
+        service.m_textBeforeCaretKnown = false;
+        service.m_deletionCheck.active = false;
     }
     
     // Handle special keys that might trigger commit

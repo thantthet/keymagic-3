@@ -167,6 +167,22 @@ private:
     };
     PendingReplay m_pendingReplay;
 
+    // Direct mode with SendInput: KeyMagic's copy of the text before the caret (reads lag
+    // behind SendInput, so it's refreshed from the document only when nothing was sent lately),
+    // whether this field deletes a whole character cluster per Backspace (Slate, as in Discord),
+    // and the last edit with backspaces, checked at the next key (CDirectEditSession).
+    std::wstring m_textBeforeCaret;
+    bool m_textBeforeCaretKnown = false;
+    bool m_clusterBackspace = false;
+    struct DeletionCheck
+    {
+        bool active = false;
+        std::wstring asked;       // the text before the caret if each Backspace deleted one unit
+        std::wstring perCluster;  // ... if each deleted a whole character cluster
+        DWORD time = 0;
+    };
+    DeletionCheck m_deletionCheck;
+
     // Event monitoring
     HANDLE m_hRegistryUpdateEvent;
     HANDLE m_hEventThread;

@@ -52,6 +52,7 @@ private:
     HRESULT SyncEngineWithDocument(TfEditCookie ec);
     void SetEngineFromDocument(const std::wstring &documentText);
     bool ReplayPendingKey(const std::wstring &textBeforeCaret);
+    bool CheckDeletion(const std::wstring &textBeforeCaret);
 
     // Text manipulation methods
     void SendBackspaces(int count, ULONG_PTR dwExtraInfo = 0, DWORD* pLastSendTime = nullptr);
