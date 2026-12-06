@@ -144,6 +144,7 @@ function renderText(el, s) {
 function makePanel(id, title, note) {
   const root = document.createElement('section');
   root.className = 'panel';
+  root.id = id;
   root.innerHTML = `
     <div class="head"><span class="dot"></span><h2></h2><span class="note"></span></div>
     <div class="mount">loading…</div>
@@ -296,6 +297,8 @@ async function editor(id, title, note, setup) {
     p.mount.replaceChildren(host);
     p.api = await setup(host, p);
     refresh(p, true);
+    // index.html#<panel id> scrolls to that editor and focuses it once it has loaded
+    if (location.hash === `#${id}`) { p.root.scrollIntoView(); p.api.focus(); }
   } catch (e) {
     console.error(title, e);
     p.mount.className = 'mount failed';
