@@ -115,6 +115,7 @@ class KMInputController: IMKInputController {
         // start the engine afresh.
         if event.type == .leftMouseDown {
             deletionCheck = nil  // the caret may move
+            typingCheck = nil
             if appUsesKeyPresses, let engine = engine {
                 keymagic_engine_reset(engine)
             }
@@ -266,6 +267,27 @@ class KMInputController: IMKInputController {
         updateFallbackMode(client: client, engine: engine)
         
         var repaired = false
+        // A field whose text can't be read can't be checked: some (PhotoCraft) type a key's own
+        // letter even though KeyMagic consumed the key. Composition works anywhere.
+        if appUsesKeyPresses && fieldReadable == nil {
+            let caret = client.selectedRange()
+            if caret.location != NSNotFound && caret.location > 0 {
+                let length = min(8, caret.location)
+                let readable = readText(client, NSRange(location: caret.location - length, length: length)) != nil
+                fieldReadable = readable
+                if !readable {
+                    LOG_DEBUG("Can't read this field's text - using composition mode in it")
+                    keymagic_engine_reset(engine)
+                    composingText = ""
+                    useCompositionMode = true
+                    compositionIsFallback = false
+                }
+            }
+        }
+        // Did the app type the last key's own letter too? Then this field gets composition.
+        if appUsesKeyPresses, checkTyping(client: client, engine: engine) {
+            repaired = true
+        }
         // Did the last backspaces delete only what they should? (Slate deletes a whole syllable.)
         if appUsesKeyPresses, checkDeletion(client: client, engine: engine) {
             // Repaired, and edits from now on. The app may not show the repair yet, so don't
@@ -396,6 +418,9 @@ class KMInputController: IMKInputController {
         if appUsesKeyPresses {
             let textToInsert = output.text != nil ? String(cString: output.text!) : ""
             let deleteCount = Int(output.delete_count)
+            if keycode != kVK_Delete {
+                expectTyping(deleteCount: deleteCount, text: textToInsert, client: client)
+            }
             if keycode == kVK_Delete && deleteCount >= 1 {
                 // The user's own backspace does one of the deletions: let it through. Consumed,
                 // it would still reach a Chromium page as a keydown, which Google Docs acts on,
@@ -532,6 +557,7 @@ class KMInputController: IMKInputController {
         ownUnicodePresses.removeAll()
         waitingSteps.removeAll()
         deletionCheck = nil
+        typingCheck = nil
     }
 
     /// Puts typed text that isn't in yet (waiting behind key presses) into the client. Without
@@ -810,6 +836,98 @@ class KMInputController: IMKInputController {
         if ownKeyPresses.isEmpty {
             postNextStep()  // text alone: nothing comes back to wait for
         }
+    }
+
+    // MARK: - Checking for the key's own letter (key-press mode)
+
+    /// Whether this field's text can be read (nil: not tried yet; an empty field can't tell).
+    private var fieldReadable: Bool?
+
+    /// The text in a range, from string(from:) or, for apps that only give attributed text,
+    /// attributedSubstring(from:); nil unless it's exactly the range's length.
+    private func readText(_ client: IMKTextInput & NSObjectProtocol, _ range: NSRange) -> String? {
+        if range.length == 0 {
+            return ""
+        }
+        var actual = NSRange()
+        if let text = client.string(from: range, actualRange: &actual), (text as NSString).length == range.length {
+            return text
+        }
+        if let text = client.attributedSubstring(from: range)?.string, (text as NSString).length == range.length {
+            return text
+        }
+        return nil
+    }
+
+    /// The last key's edit, with the text before the caret where the check starts (`start`, a
+    /// document offset) and the key's own letter.
+    private var typingCheck: (client: IMKTextInput & NSObjectProtocol, start: Int, before: String,
+                              letter: String, deleted: Int, inserted: String, at: Date)?
+
+    /// Records a check of the edit about to be posted for this key. Only when nothing of
+    /// KeyMagic's is on its way, so the text read now is current.
+    private func expectTyping(deleteCount: Int, text: String, client: IMKTextInput & NSObjectProtocol) {
+        typingCheck = nil
+        guard keyPressesIdle, Date().timeIntervalSince(lastKeyPost) > 0.03,
+              currentKeyChars.count == 1, let letter = currentKeyChars.first,
+              letter.isASCII, !letter.isWhitespace, !letter.isNewline else { return }
+        let caret = client.selectedRange()
+        guard caret.location != NSNotFound, caret.length == 0 else {
+            LOG_DEBUG("Typing check: no caret (\(caret))")
+            return
+        }
+        let length = min(32, caret.location)
+        guard let before = readText(client, NSRange(location: caret.location - length, length: length)),
+              length >= deleteCount else {
+            LOG_DEBUG("Typing check: couldn't read the \(length) units before the caret at \(caret.location)")
+            return
+        }
+        typingCheck = (client, caret.location - length, before, String(letter), deleteCount, text, Date())
+    }
+
+    /// At the next key, once KeyMagic's key presses are in: some apps (PhotoCraft) type a key's
+    /// own letter even though KeyMagic consumed the key ("iင" for i). Composition mode works
+    /// there, since its keys reach the app as an input method's. If the field shows the edit
+    /// done after the key's letter, take the letter out with one edit and use composition mode
+    /// in this field. Returns true if it did.
+    private func checkTyping(client: IMKTextInput & NSObjectProtocol,
+                             engine: UnsafeMutablePointer<EngineHandle?>) -> Bool {
+        guard let check = typingCheck else { return false }
+        if Date().timeIntervalSince(check.at) > 2 || check.client !== client {
+            typingCheck = nil
+            return false
+        }
+        // Not yet: KeyMagic's keys may still be on their way
+        guard keyPressesIdle, Date().timeIntervalSince(lastKeyPost) > 0.03 else { return false }
+        typingCheck = nil
+
+        let before = check.before as NSString
+        let asked = before.substring(to: before.length - check.deleted) + check.inserted
+        let withLetter = (check.before + check.letter) as NSString
+        let letterFirst = withLetter.substring(to: withLetter.length - check.deleted) + check.inserted
+        guard asked != letterFirst else { return false }
+
+        let caret = client.selectedRange()
+        guard caret.location != NSNotFound, caret.length == 0, caret.location >= check.start else { return false }
+        let text = readText(client, NSRange(location: check.start, length: caret.location - check.start)) ?? ""
+        LOG_DEBUG("Typing check: '\(text)' - asked '\(asked)', with the key's letter '\(letterFirst)'")
+        guard text == letterFirst else { return false }  // as asked, or something else: leave it
+
+        // Replace what differs with what was asked
+        let a = Array(asked.utf16), l = Array(letterFirst.utf16)
+        var common = 0
+        while common < min(a.count, l.count) && a[common] == l[common] {
+            common += 1
+        }
+        let replacement = String(utf16CodeUnits: Array(a[common...]), count: a.count - common)
+        LOG_DEBUG("The app typed the key's own letter too - taking it out, composition mode in this field")
+        client.insertText(replacement,
+                          replacementRange: NSRange(location: check.start + common, length: l.count - common))
+        keymagic_engine_reset(engine)
+        composingText = ""
+        useCompositionMode = true
+        compositionIsFallback = false
+        return true
     }
 
     // MARK: - Checking backspaces (key-press mode)
@@ -1333,6 +1451,7 @@ class KMInputController: IMKInputController {
         stopPendingWork()
         flushPendingText(client: nil)  // the last client's went in at deactivateServer
         fieldUsesEdits = false
+        fieldReadable = nil
         if !useCompositionMode && !KMConfiguration.shared.canUseKeyPresses {
             LOG_DEBUG("No Accessibility access - using composition mode")
             useCompositionMode = true  // not compositionIsFallback: that returns to direct mode
