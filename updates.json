@@ -3,76 +3,76 @@
   "platforms": {
     "windows": {
       "x86_64": {
-        "version": "1.2.0",
-        "releaseDate": "2026-12-04T11:48:59Z",
+        "version": "1.3.0",
+        "releaseDate": "2026-12-06T15:08:36Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-Setup-1.2.0.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-Setup-1.3.0.exe",
         "signature": "",
-        "size": 7595072,
-        "sha256": "e583bb8c46c84103385b37709b62e5bb1b8c1ea8dae2803a588fbb315517064e"
+        "size": 7607640,
+        "sha256": "b10e26ec28eee51ce7b5558ea8b9148ed805a4579b2247d081bcb286aafc2e9b"
       },
       "aarch64": {
-        "version": "1.2.0",
-        "releaseDate": "2026-12-04T11:48:59Z",
+        "version": "1.3.0",
+        "releaseDate": "2026-12-06T15:08:36Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-Setup-1.2.0.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-Setup-1.3.0.exe",
         "signature": "",
-        "size": 7595072,
-        "sha256": "e583bb8c46c84103385b37709b62e5bb1b8c1ea8dae2803a588fbb315517064e"
+        "size": 7607640,
+        "sha256": "b10e26ec28eee51ce7b5558ea8b9148ed805a4579b2247d081bcb286aafc2e9b"
       }
     },
     "macos": {
       "x86_64": {
-        "version": "1.2.0",
-        "releaseDate": "2026-12-04T11:48:59Z",
+        "version": "1.3.0",
+        "releaseDate": "2026-12-06T15:08:36Z",
         "minimumSystemVersion": "10.15",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-1.2.0.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-1.3.0.dmg",
         "signature": "",
-        "size": 10038396,
-        "sha256": "ea4413d86f9138e1850ac845d3b582a20d8da9169d9bea825fc93355085e1706"
+        "size": 10068301,
+        "sha256": "07686f79c94e7758bb830e99cf549cf7d9ea40c0323e86130f05d79737a813e9"
       },
       "aarch64": {
-        "version": "1.2.0",
-        "releaseDate": "2026-12-04T11:48:59Z",
+        "version": "1.3.0",
+        "releaseDate": "2026-12-06T15:08:36Z",
         "minimumSystemVersion": "11.0",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/KeyMagic3-1.2.0.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-1.3.0.dmg",
         "signature": "",
-        "size": 10038396,
-        "sha256": "ea4413d86f9138e1850ac845d3b582a20d8da9169d9bea825fc93355085e1706"
+        "size": 10068301,
+        "sha256": "07686f79c94e7758bb830e99cf549cf7d9ea40c0323e86130f05d79737a813e9"
       }
     },
     "linux": {
       "aarch64": {
-        "version": "1.2.0",
-        "releaseDate": "2026-12-04T11:48:59Z",
+        "version": "1.3.0",
+        "releaseDate": "2026-12-06T15:08:36Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3-1.2.0-1.aarch64.rpm",
-            "size": 5710029,
-            "sha256": "01040cfeaac670ba3b8cb947d0af63dd73ee7f9288edfedf20dc9b711c3fae68"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3-1.3.0-1.aarch64.rpm",
+            "size": 5711972,
+            "sha256": "37f5a92189ad786d0080fb3f02c2447ded3ff9dfae9ca1a117385edd214b2417"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3_1.2.0_arm64.deb",
-            "size": 4926224,
-            "sha256": "fefe71139bef02ab05f0d4e452485969484c89ad191fb72fd5dc76ffb94cb83f"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3_1.3.0_arm64.deb",
+            "size": 4930740,
+            "sha256": "3e56016963dde10317d6f84dfef5c5c99422a83af149593ea9d4f7438ada3901"
           }
         }
       },
       "x86_64": {
-        "version": "1.2.0",
-        "releaseDate": "2026-12-04T11:48:59Z",
+        "version": "1.3.0",
+        "releaseDate": "2026-12-06T15:08:36Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3-1.2.0-1.x86_64.rpm",
-            "size": 4783205,
-            "sha256": "9efa1418d94431632fc19c774e807941591cc8889ac8b5d92540b9ede705306e"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3-1.3.0-1.x86_64.rpm",
+            "size": 4785947,
+            "sha256": "fef5772e2c88ddbbdd861047ed4d01defbee7cb214c0c4985eebf960c341161d"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.2.0/keymagic3_1.2.0_amd64.deb",
-            "size": 4507040,
-            "sha256": "b6ea6c14c45501fa1f23aa54f48f77534493603a34568e363979805a3d398e05"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3_1.3.0_amd64.deb",
+            "size": 4508962,
+            "sha256": "8a489b25000baf1c46957cd220aa53bfa93f619e3810ec1a0c8d2db37fd07a8a"
           }
         }
       }
@@ -96,6 +96,9 @@
     },
     "1.2.0": {
       "en": "## Type in Google Keep, Docs and Sheets on macOS\n\nVersion 1.2 fixes typing on macOS in web editors that handle keys their own way: Google Keep, Google Docs and Google Sheets, in Chrome-based browsers such as Chrome and Brave, and in Safari.\n\n**macOS**\n- **Google Keep**: typing no longer leaves Latin letters (such as \"t\" for အ) in place of the Myanmar text, and corrections such as ၇က် to ရက် are applied.\n- **Google Docs**: Docs doesn't accept the edits KeyMagic normally makes, so KeyMagic notices this and switches Docs to composition mode, with the text underlined until it is committed. Docs works this way for a couple of minutes after you leave it, since it refocuses its input often.\n- **Google Sheets**: typing into a cell opens it for editing, including text that starts with an invisible character such as ZWNJ.\n- **New setting: Type with key presses where needed** (Settings → Typing, off by default)\n  - In editors like Docs that don't accept KeyMagic's edits, KeyMagic sends real key presses instead of using composition mode, the way it already works on Windows. Text goes straight in, without an underline.\n  - It needs permission to control the keyboard. Turn on KeyMagic3-Server in System Settings → Privacy & Security → Accessibility (Device Control and Data Access on macOS 27). KeyMagic never asks for this while you type. The setting shows when it isn't allowed yet, with a button that opens System Settings.\n- Text typed quickly, or typed just before you click elsewhere or switch apps, is no longer lost or doubled in these editors.\n\n**Known limitation**\n- In Safari, spreadsheet grids that only start editing on a plain key press (such as jspreadsheet) need a double-click on the cell before you type. Google Sheets isn't affected.\n\n## Download\n\nGet KeyMagic 1.2 for Windows, macOS or Linux from [keymagic.net/downloads](https://keymagic.net/downloads).\n"
+    },
+    "1.3.0": {
+      "en": "## Typing on macOS now works like on Windows\n\nVersion 1.3 changes how KeyMagic types on macOS. In direct mode it now sends key presses, the same way it does on Windows, instead of asking each app to change its text. Apps that handled those changes their own way, such as Google Keep, Docs and Sheets, now get the same typing as every other app.\n\n**macOS**\n- **Let KeyMagic type**: macOS has to allow KeyMagic to send key presses. When you install or update the input method, KeyMagic explains this; click **Allow…**, then turn on KeyMagic3-Server in System Settings → Privacy & Security → Device Control and Data Access (Accessibility on older macOS). Until you do, KeyMagic underlines the text as you type, in every app. The Keyboards page and Settings → Input Method show whether it's allowed.\n- The **Type with key presses where needed** setting is gone: KeyMagic now types with key presses in every app.\n- **Google Keep, Docs and Sheets**: typing fast no longer leaves Latin letters or mixed-up text, and a Sheets cell opens on the first key.\n- **Discord and editors built like it**: their message box deletes a whole character cluster with each Backspace. KeyMagic notices, puts back what was deleted, and changes the text in that field directly from then on.\n- **Spreadsheet grids such as jspreadsheet**: the first key typed on a selected cell is corrected instead of staying a Latin letter, in Chrome-based browsers and Safari.\n- **Apps such as WPS Office and PhotoCraft**, which typed the key's own letter alongside KeyMagic's text, now switch to composition mode by themselves.\n\n**Windows**\n- **Discord and editors built like it**: typing no longer loses letters when a keyboard changes characters you've already typed, such as ZawCode's ေ before its consonant. KeyMagic notices that the message box deletes a whole character cluster with each Backspace, puts back what was lost, and deletes the same way from then on.\n- **Spreadsheet grids such as jspreadsheet**: the first key typed on a selected cell is corrected instead of staying a Latin letter.\n- **Editors such as Quill and Draft.js**: the first word typed into an empty editor no longer comes out wrong (for example ‌ေတာ် instead of တော်).\n\n**All systems**\n- The KeyMagic app fits narrow windows: the sidebar collapses to icons, and the keyboard details no longer squeeze or overlap.\n\n**Known limitation**\n- On Windows, keep Discord in direct mode: in composition mode its message box can stop taking input.\n\n## Download\n\nGet KeyMagic 1.3 for Windows, macOS or Linux from [keymagic.net/downloads](https://keymagic.net/downloads).\n"
     }
   }
 }
