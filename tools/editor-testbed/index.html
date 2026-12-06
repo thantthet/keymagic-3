@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyMagic editor test bed</title>
+<!--
+  One page with many kinds of text editors, for trying a KeyMagic keyboard in each of them.
+  Every panel shows the editor's real text (invisible characters marked), its code points,
+  a pass/fail check against expected text, and a log of the key, input, composition and
+  selection events the editor received.
+
+  Open it from a local server (python3 -m http.server -d tools/editor-testbed 8765) or straight
+  from the file. The editors load from esm.sh / jsDelivr, so it needs the internet.
+
+  Scripting (e.g. over CDP): window.testbed.results(), .setExpected(text), .clearAll(),
+  .get(id).text() / .clear() / .focus() / .log()
+-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/draft-js@0.11.7/dist/Draft.css">
+<style>
+  :root {
+    --myanmar: "Myanmar Text", "Noto Sans Myanmar", "Pyidaungsu", "Myanmar Sangam MN", system-ui, sans-serif;
+    --bg: #f5f5f7; --card: #fff; --line: #d9d9de; --muted: #6e6e73; --ok: #1a7f37; --bad: #cf222e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; background: var(--bg); color: #1d1d1f; }
+  header { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line);
+           padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .ua { color: var(--muted); font-size: 11px; flex-basis: 100%; }
+  header input[type=text] { font: 15px var(--myanmar); width: 280px; padding: 4px 6px; }
+  button { font: inherit; padding: 3px 10px; cursor: pointer; }
+  #summary { font-weight: 600; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; padding: 12px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; display: flex;
+           flex-direction: column; min-width: 0; }
+  .panel > .head { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px 4px; }
+  .panel > .head h2 { font-size: 13px; margin: 0; }
+  .panel > .head .note { color: var(--muted); font-size: 11px; flex: 1; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; align-self: center; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  .mount { margin: 0 10px; border: 1px solid var(--line); border-radius: 4px; min-height: 96px;
+           font: 18px var(--myanmar); position: relative; }
+  .mount:focus-within { border-color: #0a66ff; box-shadow: 0 0 0 2px #0a66ff33; }
+  .mount:has(> input) { min-height: 0; }
+  .mount.failed { color: var(--bad); font: 12px ui-monospace, monospace; padding: 8px; }
+  .mount > input, .mount > textarea, .mount > .ce { display: block; width: 100%; border: 0; outline: 0;
+           font: inherit; padding: 8px; background: transparent; }
+  .mount > textarea, .mount > .ce { min-height: 94px; resize: vertical; }
+  .mount .cm-editor { min-height: 94px; } .mount .cm-editor.cm-focused { outline: 0; }
+  .mount .cm-content, .mount .cm-gutters { font-family: var(--myanmar); }
+  .mount .mono-host { height: 120px; }
+  .mount .ProseMirror, .mount .lexical, .mount .slate, .mount .ql-editor, .mount .DraftEditor-root {
+           min-height: 94px; padding: 8px; outline: 0; white-space: pre-wrap; word-wrap: break-word; }
+  .mount .ProseMirror p, .mount .lexical p { margin: 0; }
+  .mount .ql-toolbar { border: 0; border-bottom: 1px solid var(--line); }
+  .mount .ql-container { border: 0; font: inherit; }
+  .mount .DraftEditor-root { font: inherit; }
+  .info { padding: 6px 10px 0; display: grid; grid-template-columns: 64px 1fr; gap: 2px 6px; align-items: baseline; }
+  .info > span:nth-child(odd) { color: var(--muted); font-size: 11px; }
+  .text { font: 18px var(--myanmar); word-break: break-all; min-height: 1.4em; }
+  .codes { font: 11px ui-monospace, monospace; color: var(--muted); word-break: break-word; }
+  .inv { font: 10px ui-monospace, monospace; background: #ffe7a3; color: #6b4b00; border-radius: 3px;
+         padding: 0 2px; margin: 0 1px; vertical-align: middle; }
+  .expected { font: 15px var(--myanmar); width: 100%; padding: 2px 4px; }
+  .tools { display: flex; gap: 6px; padding: 6px 10px; }
+  .tools .spacer { flex: 1; }
+  .log { margin: 0 10px 10px; height: 150px; overflow: auto; background: #fafafa; border: 1px solid var(--line);
+         border-radius: 4px; font: 11px/1.35 ui-monospace, monospace; padding: 4px 6px; white-space: pre-wrap; }
+  .log .k-composition { color: #8250df; } .log .k-input, .log .k-beforeinput { color: #0550ae; }
+  .log .k-keydown, .log .k-keyup { color: #57606a; } .log .k-selection { color: #9a6700; }
+  .log .k-text { color: #1a7f37; }
+</style>
+</head>
+<body>
+<header>
+  <h1>KeyMagic editor test bed</h1>
+  <label>Expected for all <input type="text" id="expectAll" placeholder="text every editor should end with"></label>
+  <button id="clearAll">Clear all</button>
+  <button id="copyReport">Copy report</button>
+  <label><input type="checkbox" id="logKeyup"> keyup</label>
+  <label><input type="checkbox" id="logSelection" checked> selection</label>
+  <span id="summary"></span>
+  <div class="ua" id="ua"></div>
+</header>
+<main id="panels"></main>
+
+<script type="module">
+const t0 = performance.now();
+const panels = new Map();
+const opts = { keyup: false, selection: true };
+
+// ---------- text helpers ----------
+const INVISIBLE = {
+  0x200B: 'ZWSP', 0x200C: 'ZWNJ', 0x200D: 'ZWJ', 0x00A0: 'NBSP', 0xFEFF: 'BOM', 0x2060: 'WJ',
+  0x0009: 'TAB', 0x000A: 'LF', 0x000D: 'CR', 0x0020: 'SP',
+};
+const cps = (s) => Array.from(s ?? '', (c) => c.codePointAt(0));
+const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
+// For logs: quoted, with invisible characters named
+function fmt(s) {
+  if (s == null) return 'null';
+  return '"' + Array.from(s, (c) => {
+    const n = INVISIBLE[c.codePointAt(0)];
+    return n && n !== 'SP' ? `‹${n}›` : c;
+  }).join('') + '"';
+}
+function renderText(el, s) {
+  el.replaceChildren();
+  for (const c of s) {
+    const n = INVISIBLE[c.codePointAt(0)];
+    if (n && n !== 'SP') {
+      const b = document.createElement('span');
+      b.className = 'inv'; b.textContent = n;
+      el.append(b);
+      if (n === 'LF') el.append(document.createElement('br'));
+    } else el.append(c);
+  }
+}
+
+// ---------- panels ----------
+function makePanel(id, title, note) {
+  const root = document.createElement('section');
+  root.className = 'panel';
+  root.innerHTML = `
+    <div class="head"><span class="dot"></span><h2></h2><span class="note"></span></div>
+    <div class="mount">loading…</div>
+    <div class="info">
+      <span>text</span><span class="text"></span>
+      <span>code points</span><span class="codes"></span>
+      <span>expected</span><span><input class="expected" type="text" placeholder="(empty: no check)"></span>
+    </div>
+    <div class="tools">
+      <button data-act="clear">Clear</button><button data-act="focus">Focus</button>
+      <span class="spacer"></span>
+      <button data-act="clearlog">Clear log</button><button data-act="copylog">Copy log</button>
+    </div>
+    <div class="log"></div>`;
+  root.querySelector('h2').textContent = title;
+  root.querySelector('.note').textContent = note ?? '';
+  document.getElementById('panels').append(root);
+
+  const p = {
+    id, title, root,
+    mount: root.querySelector('.mount'),
+    textEl: root.querySelector('.text'),
+    codesEl: root.querySelector('.codes'),
+    expectedEl: root.querySelector('.expected'),
+    logEl: root.querySelector('.log'),
+    dot: root.querySelector('.dot'),
+    api: null, lines: [], lastText: null, lastSel: null, pending: false,
+  };
+  panels.set(id, p);
+
+  p.expectedEl.addEventListener('input', () => refresh(p, true));
+  root.querySelector('.tools').addEventListener('click', (e) => {
+    const act = e.target.dataset?.act;
+    if (act === 'clear') { p.api?.clear(); p.api?.focus(); schedule(p); }
+    if (act === 'focus') p.api?.focus();
+    if (act === 'clearlog') { p.lines = []; p.logEl.replaceChildren(); }
+    if (act === 'copylog') navigator.clipboard.writeText(panelReport(p));
+  });
+  hookEvents(p);
+  return p;
+}
+
+function log(p, kind, msg) {
+  const t = (performance.now() - t0).toFixed(1).padStart(8);
+  const line = `${t}  ${kind.padEnd(17)} ${msg}`;
+  p.lines.push(line);
+  if (p.lines.length > 400) p.lines.shift();
+  const div = document.createElement('div');
+  div.className = 'k-' + (kind.startsWith('composition') ? 'composition' : kind);
+  div.textContent = line;
+  p.logEl.append(div);
+  while (p.logEl.childElementCount > 400) p.logEl.firstChild.remove();
+  p.logEl.scrollTop = p.logEl.scrollHeight;
+}
+
+function hookEvents(p) {
+  const m = p.mount;
+  const key = (e) => `key=${fmt(e.key)} code=${e.code} keyCode=${e.keyCode}` +
+    `${e.isComposing ? ' composing' : ''}${e.repeat ? ' repeat' : ''}` +
+    `${e.shiftKey ? ' shift' : ''}${e.altKey ? ' alt' : ''}${e.ctrlKey ? ' ctrl' : ''}${e.metaKey ? ' meta' : ''}`;
+  m.addEventListener('keydown', (e) => log(p, 'keydown', key(e)), true);
+  m.addEventListener('keyup', (e) => opts.keyup && log(p, 'keyup', key(e)), true);
+  m.addEventListener('beforeinput', (e) => {
+    const ranges = e.getTargetRanges?.() ?? [];
+    const r = ranges.map((r) => `${r.startOffset}-${r.endOffset}`).join(',');
+    log(p, 'beforeinput', `${e.inputType} data=${fmt(e.data)}${r ? ' ranges=' + r : ''}${e.isComposing ? ' composing' : ''}`);
+  }, true);
+  m.addEventListener('input', (e) => {
+    log(p, 'input', `${e.inputType ?? ''} data=${fmt(e.data)}${e.isComposing ? ' composing' : ''}`);
+    schedule(p);
+  }, true);
+  for (const type of ['compositionstart', 'compositionupdate', 'compositionend']) {
+    m.addEventListener(type, (e) => { log(p, type, `data=${fmt(e.data)}`); schedule(p); }, true);
+  }
+  m.addEventListener('paste', (e) => log(p, 'paste', fmt(e.clipboardData?.getData('text/plain'))), true);
+  // Editors that change their text without an input event (React state, programmatic edits)
+  new MutationObserver(() => schedule(p)).observe(m, { subtree: true, childList: true, characterData: true });
+}
+
+document.addEventListener('selectionchange', () => {
+  if (!opts.selection) return;
+  const a = document.activeElement;
+  for (const p of panels.values()) {
+    if (!p.mount.contains(a)) continue;
+    let desc;
+    if (a && 'selectionStart' in a && a.selectionStart != null) {
+      desc = `${a.selectionStart}-${a.selectionEnd}`;
+    } else {
+      const s = getSelection();
+      if (!s.rangeCount) return;
+      const before = document.createRange();
+      before.selectNodeContents(a.isContentEditable ? a : p.mount);
+      try { before.setEnd(s.anchorNode, s.anchorOffset); } catch { return; }
+      const start = before.toString().length;
+      desc = `${start}${s.isCollapsed ? '' : '+' + s.toString().length}`;
+    }
+    if (desc !== p.lastSel) { p.lastSel = desc; log(p, 'selection', desc); }
+  }
+});
+
+function schedule(p) {
+  if (p.pending) return;
+  p.pending = true;
+  // A timer, not requestAnimationFrame: rAF stops while the window is hidden (scripted runs)
+  setTimeout(() => { p.pending = false; refresh(p); }, 16);
+}
+
+function refresh(p, force = false) {
+  if (!p.api) return;
+  let s;
+  try { s = p.api.text(); } catch (e) { s = `‹error: ${e.message}›`; }
+  if (s !== p.lastText || force) {
+    if (s !== p.lastText && p.lastText != null) log(p, 'text', fmt(s));
+    p.lastText = s;
+    renderText(p.textEl, s);
+    p.codesEl.textContent = cps(s).map(hex).join(' ');
+  }
+  const exp = p.expectedEl.value;
+  p.dot.className = 'dot' + (exp === '' ? '' : s === exp ? ' ok' : ' bad');
+  updateSummary();
+}
+
+function updateSummary() {
+  const r = results().filter((x) => x.expected !== '');
+  document.getElementById('summary').textContent =
+    r.length ? `${r.filter((x) => x.pass).length}/${r.length} match` : '';
+}
+
+function results() {
+  return [...panels.values()].map((p) => ({
+    id: p.id, title: p.title, loaded: !!p.api, text: p.lastText ?? '',
+    expected: p.expectedEl.value, pass: p.expectedEl.value === '' ? null : p.lastText === p.expectedEl.value,
+  }));
+}
+
+function panelReport(p) {
+  return [`== ${p.title} ==`, `text:     ${fmt(p.lastText ?? '')}`,
+    `codes:    ${cps(p.lastText ?? '').map(hex).join(' ')}`,
+    p.expectedEl.value ? `expected: ${fmt(p.expectedEl.value)} ${p.lastText === p.expectedEl.value ? 'PASS' : 'FAIL'}` : null,
+    ...p.lines].filter((l) => l != null).join('\n');
+}
+
+// Load one editor; a failure (CDN down, version clash) only breaks its own panel
+async function editor(id, title, note, setup) {
+  const p = makePanel(id, title, note);
+  try {
+    const host = document.createElement('div');
+    p.mount.replaceChildren(host);
+    p.api = await setup(host, p);
+    refresh(p, true);
+  } catch (e) {
+    console.error(title, e);
+    p.mount.className = 'mount failed';
+    p.mount.textContent = `Failed to load: ${e?.message ?? e}`;
+  }
+}
+const trimNl = (s) => s.replace(/\n$/, '');
+
+// ---------- header ----------
+document.getElementById('ua').textContent = navigator.userAgent;
+document.getElementById('expectAll').addEventListener('input', (e) => setExpected(e.target.value));
+document.getElementById('clearAll').addEventListener('click', clearAll);
+document.getElementById('logKeyup').addEventListener('change', (e) => { opts.keyup = e.target.checked; });
+document.getElementById('logSelection').addEventListener('change', (e) => { opts.selection = e.target.checked; });
+document.getElementById('copyReport').addEventListener('click', () => navigator.clipboard.writeText(
+  [navigator.userAgent, new Date().toISOString(), '', ...[...panels.values()].map(panelReport)].join('\n\n')));
+function setExpected(s) { for (const p of panels.values()) { p.expectedEl.value = s; refresh(p, true); } }
+function clearAll() { for (const p of panels.values()) { p.api?.clear(); schedule(p); } }
+
+window.testbed = {
+  results, setExpected, clearAll,
+  list: () => [...panels.keys()],
+  get: (id) => {
+    const p = panels.get(id);
+    return p && { text: () => p.api?.text(), clear: () => p.api?.clear(), focus: () => p.api?.focus(),
+                  log: () => p.lines.slice() };
+  },
+};
+
+// ---------- native fields ----------
+editor('input', '<input>', 'single-line field', (host) => {
+  const el = document.createElement('input');
+  el.type = 'text'; host.replaceWith(el);
+  return { text: () => el.value, clear: () => { el.value = ''; }, focus: () => el.focus() };
+});
+editor('textarea', '<textarea>', 'multi-line field', (host) => {
+  const el = document.createElement('textarea');
+  host.replaceWith(el);
+  return { text: () => el.value, clear: () => { el.value = ''; }, focus: () => el.focus() };
+});
+editor('contenteditable', 'contenteditable', 'bare editable div, browser editing only', (host) => {
+  host.className = 'ce'; host.contentEditable = 'true';
+  return { text: () => trimNl(host.innerText), clear: () => { host.textContent = ''; }, focus: () => host.focus() };
+});
+
+// ---------- code editors ----------
+editor('codemirror', 'CodeMirror 6', 'Replit, Chrome DevTools, many web IDEs', async (host) => {
+  const { EditorView, basicSetup } = await import('https://esm.sh/codemirror@6.0.1');
+  const view = new EditorView({ parent: host, extensions: [basicSetup, EditorView.lineWrapping] });
+  return {
+    text: () => view.state.doc.toString(),
+    clear: () => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } }),
+    focus: () => view.focus(),
+  };
+});
+
+const MONACO = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min';
+editor('monaco', 'Monaco', 'VS Code for the Web, GitHub.dev, Azure', async (host) => {
+  host.className = 'mono-host';
+  window.MonacoEnvironment = {
+    getWorkerUrl: () => URL.createObjectURL(new Blob([
+      `self.MonacoEnvironment={baseUrl:'${MONACO}/'};importScripts('${MONACO}/vs/base/worker/workerMain.js');`,
+    ], { type: 'text/javascript' })),
+  };
+  await loadScript(`${MONACO}/vs/loader.js`);
+  window.require.config({ paths: { vs: `${MONACO}/vs` } });
+  const monaco = await new Promise((ok, fail) => window.require(['vs/editor/editor.main'], ok, fail));
+  const ed = monaco.editor.create(host, {
+    value: '', language: 'plaintext', minimap: { enabled: false }, automaticLayout: true, wordWrap: 'on',
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--myanmar'), fontSize: 16,
+  });
+  return { text: () => ed.getValue(), clear: () => ed.setValue(''), focus: () => ed.focus() };
+});
+
+editor('ace', 'Ace', 'Cloud9, AWS console, older web IDEs', async (host) => {
+  host.className = 'mono-host';
+  await loadScript('https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict/ace.js');
+  const ed = window.ace.edit(host, {
+    fontSize: 16, wrap: true, showPrintMargin: false,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--myanmar'),
+  });
+  return { text: () => ed.getValue(), clear: () => ed.setValue('', -1), focus: () => ed.focus() };
+});
+
+// ---------- rich text editors ----------
+editor('prosemirror', 'ProseMirror', 'Tiptap, Notion-style editors, Atlassian, NYT', async (host) => {
+  const [{ EditorState }, { EditorView }, { schema }, { keymap }, { baseKeymap }, { history, undo, redo }] =
+    await Promise.all([
+      import('https://esm.sh/prosemirror-state@1.4.3'), import('https://esm.sh/prosemirror-view@1.37.1'),
+      import('https://esm.sh/prosemirror-schema-basic@1.2.3'), import('https://esm.sh/prosemirror-keymap@1.2.2'),
+      import('https://esm.sh/prosemirror-commands@1.6.2'), import('https://esm.sh/prosemirror-history@1.4.1'),
+    ]);
+  const fresh = () => EditorState.create({
+    schema, plugins: [history(), keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), keymap(baseKeymap)],
+  });
+  const view = new EditorView(host, { state: fresh() });
+  return {
+    text: () => view.state.doc.textBetween(0, view.state.doc.content.size, '\n'),
+    clear: () => view.updateState(fresh()),
+    focus: () => view.focus(),
+  };
+});
+
+editor('lexical', 'Lexical', 'Facebook, Instagram, WhatsApp Web', async (host, p) => {
+  const deps = '?deps=lexical@0.21.0';
+  const [L, { registerRichText }, { registerHistory, createEmptyHistoryState }] = await Promise.all([
+    import('https://esm.sh/lexical@0.21.0'),
+    import('https://esm.sh/@lexical/rich-text@0.21.0' + deps),
+    import('https://esm.sh/@lexical/history@0.21.0' + deps),
+  ]);
+  host.className = 'lexical'; host.contentEditable = 'true';
+  const ed = L.createEditor({ namespace: 'testbed', onError: (e) => console.error(e) });
+  ed.setRootElement(host);
+  registerRichText(ed);
+  registerHistory(ed, createEmptyHistoryState(), 300);
+  // Lexical commits after the DOM events; read the text once it has
+  ed.registerUpdateListener(() => schedule(p));
+  return {
+    text: () => ed.getEditorState().read(() => L.$getRoot().getTextContent()),
+    clear: () => ed.update(() => {
+      const root = L.$getRoot(); root.clear();
+      const para = L.$createParagraphNode(); root.append(para); para.select();
+    }),
+    // ed.focus() alone doesn't move focus to an editor that has never had a selection
+    focus: () => { host.focus(); ed.focus(); },
+  };
+});
+
+editor('quill', 'Quill 2', 'Slack-style and many CMS editors', async (host) => {
+  const { default: Quill } = await import('https://esm.sh/quill@2.0.3');
+  const q = new Quill(host, { theme: 'snow', modules: { toolbar: [['bold', 'italic'], [{ list: 'bullet' }]] } });
+  return { text: () => trimNl(q.getText()), clear: () => q.setText(''), focus: () => q.focus() };
+});
+
+// React-based editors share one React copy
+const REACT = '?deps=react@18.3.1,react-dom@18.3.1';
+let reactLibs;
+const loadReact = () => reactLibs ??= Promise.all([
+  import('https://esm.sh/react@18.3.1'), import('https://esm.sh/react-dom@18.3.1/client'),
+]);
+
+editor('slate', 'Slate', 'Discord (an older Slate), Grafana, many React apps', async (host) => {
+  const slateDeps = `${REACT},slate@0.112.0`;
+  const [[React, { createRoot }], { createEditor, Node }, { Slate, Editable, withReact }, { withHistory }] =
+    await Promise.all([
+      loadReact(), import('https://esm.sh/slate@0.112.0'),
+      import('https://esm.sh/slate-react@0.112.0' + slateDeps),
+      import('https://esm.sh/slate-history@0.110.3' + slateDeps),
+    ]);
+  const h = React.createElement;
+  let editorRef;
+  function Box() {
+    const [editor] = React.useState(() => withHistory(withReact(createEditor())));
+    editorRef = editor;
+    return h(Slate, { editor, initialValue: [{ type: 'paragraph', children: [{ text: '' }] }] },
+      h(Editable, { className: 'slate', placeholder: 'Slate…' }));
+  }
+  const root = createRoot(host);
+  let gen = 0;
+  const mount = () => root.render(h(Box, { key: ++gen }));
+  mount();
+  await new Promise((r) => setTimeout(r));
+  return {
+    text: () => editorRef.children.map((n) => Node.string(n)).join('\n'),
+    clear: () => mount(),
+    focus: () => host.querySelector('[contenteditable]')?.focus(),
+  };
+});
+
+editor('draft', 'Draft.js', 'older Facebook editors, many 2016–2020 React apps', async (host) => {
+  const [[React, { createRoot }], { Editor, EditorState }] = await Promise.all([
+    loadReact(), import('https://esm.sh/draft-js@0.11.7' + REACT),
+  ]);
+  const h = React.createElement;
+  let state, setState;
+  function Box() {
+    const [s, set] = React.useState(() => EditorState.createEmpty());
+    state = s; setState = set;
+    return h(Editor, { editorState: s, onChange: set, placeholder: 'Draft.js…' });
+  }
+  createRoot(host).render(h(Box));
+  await new Promise((r) => setTimeout(r));
+  return {
+    text: () => state.getCurrentContent().getPlainText(),
+    clear: () => setState(EditorState.createEmpty()),
+    focus: () => host.querySelector('[contenteditable]')?.focus(),
+  };
+});
+
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => fail(new Error(`could not load ${src}`));
+    document.head.append(s);
+  });
+}
+</script>
+</body>
+</html>
