@@ -207,6 +207,7 @@ function hookEvents(p, m = p.mount) {
     `${e.shiftKey ? ' shift' : ''}${e.altKey ? ' alt' : ''}${e.ctrlKey ? ' ctrl' : ''}${e.metaKey ? ' meta' : ''}`;
   m.addEventListener('keydown', (e) => log(p, 'keydown', key(e)), true);
   m.addEventListener('keyup', (e) => opts.keyup && log(p, 'keyup', key(e)), true);
+  m.addEventListener('keypress', (e) => log(p, 'keypress', `key=${fmt(e.key)} charCode=${e.charCode}`), true);
   m.addEventListener('beforeinput', (e) => {
     const ranges = e.getTargetRanges?.() ?? [];
     const r = ranges.map((r) => `${r.startOffset}-${r.endOffset}`).join(',');
@@ -678,21 +679,27 @@ editor('sheet', 'Sheets-style grid (imitation)',
 });
 
 editor('keep', 'Keep-style note (imitation)',
-  'types a plain key\'s letter itself on keydown, as Google Keep does; an input method\'s other edits go through the browser',
+  'on a keypress, types the keydown\'s letter itself, as Google Keep does; an input method\'s other edits go through the browser',
   (host) => {
   host.className = 'ce';
   host.contentEditable = 'true';
   host.spellcheck = false;
-  // Like Keep: a keydown for one printable character (not a shortcut, not in a composition)
-  // is cancelled and its letter inserted by the page. In Chromium on macOS, an input method's
-  // one-unit insert during keydown arrives as that key's keypress, so the page's letter wins
-  // ("t" instead of အ) unless the input method works around it.
+  // Like Keep: on a keypress, the page cancels it and types the letter of the keydown before
+  // it. Plain typing comes out the same. In Chromium on macOS, an input method's one-unit
+  // insert during the keydown arrives as that key's keypress, so the page types the Latin
+  // letter instead ("t" for အ) unless the input method works around it. A replacement with a
+  // range, a longer insert or marked text sends no keypress, so the page leaves those alone.
+  let keydownKey = null;
   host.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key.length !== 1) return;
-    e.preventDefault();
-    document.execCommand('insertText', false, e.key);
+    keydownKey = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey ? e.key : null;
   });
+  host.addEventListener('keypress', (e) => {
+    if (!keydownKey) return;
+    e.preventDefault();
+    document.execCommand('insertText', false, keydownKey);
+    keydownKey = null;
+  });
+  host.addEventListener('keyup', () => { keydownKey = null; });
   return {
     text: () => trimNl(host.innerText),
     clear: () => { host.textContent = ''; },
