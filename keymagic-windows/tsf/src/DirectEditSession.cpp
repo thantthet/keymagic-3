@@ -120,6 +120,16 @@ HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
         return S_OK;
     }
     
+    // A key that went to the app just before, typed into this field (see ReplayPendingKey):
+    // replace it first, so this key sees the right text
+    bool replayed = false;
+    if (m_pTextService->m_pendingReplay.active)
+    {
+        std::wstring before;
+        if (SUCCEEDED(ReadDocumentSuffix(ec, 50, before)))
+            replayed = ReplayPendingKey(before);
+    }
+
     // Process with engine
     ProcessKeyOutput output = {0};
     
@@ -144,7 +154,8 @@ HRESULT CDirectEditSession::ProcessKey(TfEditCookie ec)
     std::wstring outputText = (output.text && strlen(output.text) > 0)
         ? KeyMagicUtils::ConvertUtf8ToUtf16(output.text) : std::wstring();
 
-    if (output.action_type != 0 && TryTsfEdit(ec, output.delete_count, outputText))
+    // After a replay its keys are still queued, so this edit has to queue behind them
+    if (!replayed && output.action_type != 0 && TryTsfEdit(ec, output.delete_count, outputText))
     {
         // Applied through TSF, nothing to inject
     }
@@ -223,87 +234,151 @@ HRESULT CDirectEditSession::SyncEngineWithDocument(TfEditCookie ec)
     // Try to read text from document to sync with engine
     std::wstring documentText;
     const int MAX_COMPOSE_LENGTH = 50; // Maximum reasonable compose length
-    
+
     if (SUCCEEDED(ReadDocumentSuffix(ec, MAX_COMPOSE_LENGTH, documentText)))
     {
-        if (!documentText.empty())
-        {
-            // Check if text ends with a space - if so, just reset engine
-            if (documentText.back() == L' ')
-            {
-                DEBUG_LOG(L"Text before cursor ends with space, resetting engine instead of syncing");
-                keymagic_engine_reset(m_pEngine);
-                return S_OK;
-            }
-            
-            // Look for a reasonable break point (space, punctuation, etc.)
-            size_t composeStart = documentText.length();
-            
-            // Find the last space or punctuation mark
-            for (size_t i = documentText.length(); i > 0; --i)
-            {
-                wchar_t ch = documentText[i - 1];
-                // Check for word boundaries
-                if (ch == L' ' || ch == L'\t' || ch == L'\n' || ch == L'\r' ||
-                    ch == L'.' || ch == L',' || ch == L'!' || ch == L'?' ||
-                    ch == L';' || ch == L':' || ch == L'"' || ch == L'\'' ||
-                    ch == L'(' || ch == L')' || ch == L'[' || ch == L']' ||
-                    ch == L'{' || ch == L'}' || ch == L'<' || ch == L'>')
-                {
-                    composeStart = i;
-                    break;
-                }
-            }
-            
-            // Extract potential compose text
-            std::wstring composeText;
-            if (composeStart < documentText.length())
-            {
-                composeText = documentText.substr(composeStart);
-            }
-            else
-            {
-                // No break found, take the last few characters
-                const size_t REASONABLE_COMPOSE_LENGTH = 10;
-                if (documentText.length() > REASONABLE_COMPOSE_LENGTH)
-                {
-                    composeText = documentText.substr(documentText.length() - REASONABLE_COMPOSE_LENGTH);
-                }
-                else
-                {
-                    composeText = documentText;
-                }
-            }
-            
-            // Convert to UTF-8 and set as engine composition
-            std::string utf8Text = KeyMagicUtils::ConvertUtf16ToUtf8(composeText);
-            DEBUG_LOG_TEXT(L"Syncing engine with document text", composeText);
-            
-            KeyMagicResult result = keymagic_engine_set_composition(m_pEngine, utf8Text.c_str());
-            if (result == KeyMagicResult_Success)
-            {
-                DEBUG_LOG(L"Successfully set engine composition");
-            }
-            else
-            {
-                DEBUG_LOG(L"Failed to set engine composition, error: " + std::to_wstring(result));
-                keymagic_engine_reset(m_pEngine);
-            }
-        }
-        else
-        {
-            // Empty document, reset engine
-            DEBUG_LOG(L"Document is empty, resetting engine");
-            keymagic_engine_reset(m_pEngine);
-        }
+        if (ReplayPendingKey(documentText))
+            return S_OK;
+        SetEngineFromDocument(documentText);
     }
     else
     {
         DEBUG_LOG(L"Failed to read document text for sync, resetting engine");
         keymagic_engine_reset(m_pEngine);
     }
-    
+
     return S_OK;
+}
+
+// Sets the engine's text from the text before the caret, back to the last word boundary
+void CDirectEditSession::SetEngineFromDocument(const std::wstring &documentText)
+{
+    if (documentText.empty())
+    {
+        DEBUG_LOG(L"Document is empty, resetting engine");
+        keymagic_engine_reset(m_pEngine);
+        return;
+    }
+
+    // Check if text ends with a space - if so, just reset engine
+    if (documentText.back() == L' ')
+    {
+        DEBUG_LOG(L"Text before cursor ends with space, resetting engine instead of syncing");
+        keymagic_engine_reset(m_pEngine);
+        return;
+    }
+
+    // Look for a reasonable break point (space, punctuation, etc.)
+    size_t composeStart = documentText.length();
+
+    // Find the last space or punctuation mark
+    for (size_t i = documentText.length(); i > 0; --i)
+    {
+        wchar_t ch = documentText[i - 1];
+        // Check for word boundaries
+        if (ch == L' ' || ch == L'\t' || ch == L'\n' || ch == L'\r' ||
+            ch == L'.' || ch == L',' || ch == L'!' || ch == L'?' ||
+            ch == L';' || ch == L':' || ch == L'"' || ch == L'\'' ||
+            ch == L'(' || ch == L')' || ch == L'[' || ch == L']' ||
+            ch == L'{' || ch == L'}' || ch == L'<' || ch == L'>')
+        {
+            composeStart = i;
+            break;
+        }
+    }
+
+    // Extract potential compose text
+    std::wstring composeText;
+    if (composeStart < documentText.length())
+    {
+        composeText = documentText.substr(composeStart);
+    }
+    else
+    {
+        // No break found, take the last few characters
+        const size_t REASONABLE_COMPOSE_LENGTH = 10;
+        if (documentText.length() > REASONABLE_COMPOSE_LENGTH)
+        {
+            composeText = documentText.substr(documentText.length() - REASONABLE_COMPOSE_LENGTH);
+        }
+        else
+        {
+            composeText = documentText;
+        }
+    }
+
+    // Convert to UTF-8 and set as engine composition
+    std::string utf8Text = KeyMagicUtils::ConvertUtf16ToUtf8(composeText);
+    DEBUG_LOG_TEXT(L"Syncing engine with document text", composeText);
+
+    KeyMagicResult result = keymagic_engine_set_composition(m_pEngine, utf8Text.c_str());
+    if (result == KeyMagicResult_Success)
+    {
+        DEBUG_LOG(L"Successfully set engine composition");
+    }
+    else
+    {
+        DEBUG_LOG(L"Failed to set engine composition, error: " + std::to_wstring(result));
+        keymagic_engine_reset(m_pEngine);
+    }
+}
+
+// A key that went to the app while no text field had focus (see PendingReplay): grids such as
+// jspreadsheet open a cell editor on that keydown and the browser types the plain key there.
+// Once the key's character is the last thing before the caret, delete it and send what the
+// keyboard makes of the key instead. Returns true if it replayed the key.
+bool CDirectEditSession::ReplayPendingKey(const std::wstring &textBeforeCaret)
+{
+    auto &pending = m_pTextService->m_pendingReplay;
+    if (!pending.active || !m_pEngine)
+        return false;
+
+    const DWORD REPLAY_TIMEOUT = 1000; // milliseconds
+    DWORD age = GetTickCount() - pending.time;
+    if (age > REPLAY_TIMEOUT)
+    {
+        DEBUG_LOG(L"Pending key expired after " + std::to_wstring(age) + L"ms");
+        pending.active = false;
+        return false;
+    }
+    if (textBeforeCaret.empty() || textBeforeCaret.back() != static_cast<wchar_t>(pending.character))
+        return false; // not typed into this field (yet)
+
+    pending.active = false;
+    DEBUG_LOG(L"Replaying the key the app typed " + std::to_wstring(age) + L"ms ago");
+
+    // The engine sees the text before that character, as if it had been typed here
+    SetEngineFromDocument(textBeforeCaret.substr(0, textBeforeCaret.length() - 1));
+
+    ProcessKeyOutput output = {0};
+    KeyMagicResult result = keymagic_engine_process_key_win(
+        m_pEngine, static_cast<int>(pending.wParam), pending.character,
+        pending.shift, pending.ctrl, pending.alt, pending.capsLock, &output);
+    if (result != KeyMagicResult_Success)
+    {
+        DEBUG_LOG(L"Engine process key failed - leaving the typed character");
+        SetEngineFromDocument(textBeforeCaret);
+        return true;
+    }
+    DEBUG_LOG_ENGINE(output);
+
+    if (output.is_processed)
+    {
+        std::wstring text = (output.text && strlen(output.text) > 0)
+            ? KeyMagicUtils::ConvertUtf8ToUtf16(output.text) : std::wstring();
+        int deleteCount = 1 + (output.action_type != 0 ? output.delete_count : 0);
+        SendBackspaces(deleteCount, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+        SendUnicodeText(text, KEYMAGIC_EXTRAINFO_SIGNATURE, nullptr);
+    }
+    else
+    {
+        // The keyboard leaves this key as it is: keep the character the app typed
+        SetEngineFromDocument(textBeforeCaret);
+    }
+
+    if (output.text) keymagic_free_string(output.text);
+    if (output.composing_text) keymagic_free_string(output.composing_text);
+    return true;
 }
 
 // Text manipulation methods

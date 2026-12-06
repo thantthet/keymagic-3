@@ -784,12 +784,32 @@ STDAPI CKeyMagicTextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lP
         if (pEditSession)
         {
             pEditSession->SetKeyData(wParam, lParam, pfEaten);
-            HRESULT hr;
-            pic->RequestEditSession(m_tfClientId, pEditSession, TF_ES_SYNC | TF_ES_READWRITE, &hr);
+            HRESULT hr = E_FAIL;
+            HRESULT hrRequest = pic->RequestEditSession(m_tfClientId, pEditSession, TF_ES_SYNC | TF_ES_READWRITE, &hr);
             pEditSession->Release();
+
+            // Refused (no editable field, e.g. a selected spreadsheet cell): the key goes to the
+            // app as it is. Remember it, in case the app opens a text field and types it there.
+            if ((FAILED(hrRequest) || FAILED(hr)) && !*pfEaten && m_pEngine)
+            {
+                KeyProcessingUtils::KeyInputData keyInput = KeyProcessingUtils::PrepareKeyInput(wParam, lParam);
+                if (!keyInput.shouldSkip && !keyInput.ctrl && !keyInput.alt &&
+                    KeyProcessingUtils::IsPrintableAscii(keyInput.character))
+                {
+                    m_pendingReplay.active = true;
+                    m_pendingReplay.wParam = wParam;
+                    m_pendingReplay.character = keyInput.character;
+                    m_pendingReplay.shift = keyInput.shift;
+                    m_pendingReplay.ctrl = keyInput.ctrl;
+                    m_pendingReplay.alt = keyInput.alt;
+                    m_pendingReplay.capsLock = keyInput.capsLock;
+                    m_pendingReplay.time = GetTickCount();
+                    DEBUG_LOG(L"No editable field (edit session refused) - key passed through, will replay it if a field shows it");
+                }
+            }
         }
     }
-    
+
     // Clear the processing flag after key is processed
     m_isProcessingKey = false;
 
@@ -961,6 +981,7 @@ STDAPI CKeyMagicTextService::OnMouseEvent(ULONG uEdge, ULONG uQuadrant, DWORD dw
     if (dwBtnStatus & MK_LBUTTON)
     {
         DEBUG_LOG(L"Mouse click detected - syncing engine with document");
+        m_pendingReplay.active = false;  // a click isn't the field opened by that key
         
         if (m_pTextEditContext && m_pEngine)
         {

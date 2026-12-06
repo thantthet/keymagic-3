@@ -152,7 +152,21 @@ private:
     DWORD m_lastSendInputTime;
     DWORD m_lastTerminationSpaceTime;  // Timestamp when we send SPACE for composition termination
     bool m_isWindows10;  // Flag to detect Windows 10 for signature filtering workaround
-    
+
+    // A key that went through to the app because no text field had focus (the edit session was
+    // refused), such as the key a spreadsheet grid opens its cell editor with. When the new field
+    // shows that key's character just before the caret, the direct edit session replaces it with
+    // what the keyboard makes of the key (see CDirectEditSession::ReplayPendingKey).
+    struct PendingReplay
+    {
+        bool active = false;
+        WPARAM wParam = 0;
+        char character = 0;
+        int shift = 0, ctrl = 0, alt = 0, capsLock = 0;
+        DWORD time = 0;
+    };
+    PendingReplay m_pendingReplay;
+
     // Event monitoring
     HANDLE m_hRegistryUpdateEvent;
     HANDLE m_hEventThread;
