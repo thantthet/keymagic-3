@@ -266,6 +266,17 @@ class KMInputController: IMKInputController {
         if !useCompositionMode {
             repaired = checkLastEdit(client: client)
         }
+        // The first key in a grid's cell editor: replay the key the editor opened with, together
+        // with this one.
+        if let until = checkWatchedKeyUntil {
+            checkWatchedKeyUntil = nil
+            if Date() < until && !useCompositionMode && !appUsesKeyPresses,
+               let consumed = replayWatchedKey(client: client, engine: engine, virtualKey: virtualKey.rawValue,
+                                               character: character, shift: shift, ctrl: ctrl, alt: alt,
+                                               capsLock: capsLock) {
+                return consumed
+            }
+        }
         defer {
             if let fix = pendingFix {
                 pendingFix = nil  // this key's output didn't use it: correct the letter alone
@@ -872,6 +883,151 @@ class KMInputController: IMKInputController {
         }
     }
 
+    // MARK: - First key of a grid's cell editor
+
+    /// The last few keys pressed while nothing that takes text may have focus (watchKeys).
+    /// A few, not one: the watcher also sees the next key, which comes to KeyMagic in the new field.
+    private static var watchedKeys: [(keycode: UInt16, chars: String, modifiers: NSEvent.ModifierFlags, at: Date)] = []
+    private static var keyWatcher: Any?
+    private static var stopWatching: DispatchWorkItem?
+    /// Set when a text field is focused while keys were being watched: the first key within
+    /// this time checks for the watched key's letter (replayWatchedKey).
+    private var checkWatchedKeyUntil: Date?
+
+    /// Spreadsheet grids such as jspreadsheet open their cell editor on keydown. While a cell is
+    /// only selected no text field has focus, and the browser doesn't pass keys to the input
+    /// method: the page types the key into the new editor as a plain letter (awmf in ZawCode gave
+    /// aတာ်). With Accessibility access (asked for by the key-presses setting), watch key presses
+    /// while such a client has focus, only the last few kept, so it can be replayed in the field.
+    /// Starts watching (fresh: only keys from now on) when a client with no caret gets focus,
+    /// or keeps watching when focus leaves a text field in that app: after Return, jspreadsheet
+    /// closes its editor and selects the next cell without the app showing KeyMagic anything.
+    private func watchKeys(in bundle: String, fresh: Bool) {
+        Self.stopWatching?.cancel()
+        Self.stopWatching = nil
+        if fresh || Self.watchedBundle != bundle {
+            Self.watchedKeys = []
+        }
+        Self.watchedBundle = bundle
+        guard Self.keyWatcher == nil else { return }
+        // Without Accessibility access the watcher would get nothing
+        guard AXIsProcessTrusted() else { return }
+        Self.keyWatcher = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            // Only in that app, and only while KeyMagic is the input source
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KMInputController.watchedBundle,
+                  KMInputController.keyMagicIsInputSource() else {
+                KMInputController.stopWatchingKeysNow()
+                return
+            }
+            let shortcut = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            if shortcut || (event.characters ?? "").isEmpty {
+                KMInputController.watchedKeys = []
+            } else {
+                KMInputController.watchedKeys.append((event.keyCode, event.characters!, event.modifierFlags, Date()))
+                KMInputController.watchedKeys = Array(KMInputController.watchedKeys.suffix(3))
+            }
+        }
+        LOG_DEBUG("Watching keys in \(bundle) while nothing that takes text may have focus")
+    }
+
+    /// The app whose keys are watched.
+    private static var watchedBundle: String?
+
+    private static func keyMagicIsInputSource() -> Bool {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return false }
+        let id = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
+        return id.lowercased().contains("keymagic")
+    }
+
+    private static func stopWatchingKeysNow() {
+        stopWatching?.cancel()
+        stopWatching = nil
+        if let watcher = keyWatcher { NSEvent.removeMonitor(watcher) }
+        keyWatcher = nil
+        watchedKeys = []
+        watchedBundle = nil
+    }
+
+    /// Stops watching after a moment: the key that opens a cell editor can be reported after
+    /// the editor has focus.
+    private static func stopWatchingKeysSoon() {
+        guard keyWatcher != nil else { return }
+        stopWatching?.cancel()
+        let work = DispatchWorkItem { stopWatchingKeysNow() }
+        stopWatching = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    }
+
+    /// If a key watched while no text field had focus typed its letter just before the caret of
+    /// this new field, replay it: run that key and then this one through the engine, and put the
+    /// result in place of the letter in one edit. (Edits made one after the other would go
+    /// wrong: Chromium doesn't show the first one yet when the second is made.) Returns nil if
+    /// there's nothing to replay, else whether this key was consumed.
+    private func replayWatchedKey(client: IMKTextInput & NSObjectProtocol,
+                                  engine: UnsafeMutablePointer<EngineHandle?>,
+                                  virtualKey current: Int32, character: Int8,
+                                  shift: Int32, ctrl: Int32, alt: Int32, capsLock: Int32) -> Bool? {
+        let recent = Self.watchedKeys.filter { Date().timeIntervalSince($0.at) < 1.5 }
+        Self.watchedKeys = []
+        guard !recent.isEmpty else { return nil }
+        let selection = client.selectedRange()
+        guard selection.location != NSNotFound, selection.location >= 1, selection.length == 0 else { return nil }
+        var actual = NSRange()
+        let letter = client.string(from: NSRange(location: selection.location - 1, length: 1), actualRange: &actual)
+        LOG_DEBUG("Watched keys '\(recent.map { $0.chars }.joined())'; letter before the caret: '\(letter ?? "")'")
+        // The newest watched key that typed this letter
+        guard let letter = letter, let key = recent.last(where: { $0.chars == letter }),
+              let ch = letter.first, let ascii = ch.asciiValue,
+              ascii >= 0x20, ascii <= 0x7E, let virtualKey = key.keycode.toVirtualKey else { return nil }
+
+        // The engine sees the text before that letter, as if the key had been typed here
+        var context = ""
+        let contextLength = min(40, selection.location - 1)
+        if contextLength > 0,
+           let text = client.string(from: NSRange(location: selection.location - 1 - contextLength, length: contextLength),
+                                    actualRange: &actual) {
+            context = text
+        }
+        if context.isEmpty {
+            keymagic_engine_reset(engine)
+        } else {
+            context.withCString { _ = keymagic_engine_set_composition(engine, $0) }
+        }
+
+        func process(_ vk: Int32, _ char: Int8, _ shift: Int32, _ ctrl: Int32, _ alt: Int32,
+                     _ caps: Int32) -> (processed: Bool, composing: String)? {
+            var output = ProcessKeyOutput()
+            let result = keymagic_engine_process_key(engine, vk, char, shift, ctrl, alt, caps, &output)
+            defer {
+                if let text = output.text { keymagic_free_string(text) }
+                if let composing = output.composing_text { keymagic_free_string(composing) }
+            }
+            guard result == KeyMagicResult_Success else { return nil }
+            return (output.is_processed != 0, output.composing_text.map { String(cString: $0) } ?? "")
+        }
+
+        guard let watched = process(virtualKey.rawValue, Int8(ascii), key.modifiers.contains(.shift) ? 1 : 0,
+                                    0, 0, key.modifiers.contains(.capsLock) ? 1 : 0),
+              watched.processed else {
+            keymagic_engine_reset(engine)  // the keyboard leaves that key alone: keep the letter
+            return nil
+        }
+        // This key, after it. If the keyboard doesn't use it, it goes to the app after the
+        // replayed text.
+        let now = process(current, character, shift, ctrl, alt, capsLock)
+        let consumed = now?.processed ?? false
+        let text = consumed ? now!.composing : watched.composing
+        if !consumed {
+            text.withCString { _ = keymagic_engine_set_composition(engine, $0) }
+        }
+
+        let replaced = NSRange(location: selection.location - 1 - context.utf16.count, length: context.utf16.count + 1)
+        LOG_DEBUG("Replaying the watched key '\(letter)' with this one: \(replaced) -> '\(text)'")
+        client.insertText(text, replacementRange: replaced)
+        return consumed
+    }
+
     /// Replaces the letter right before the caret with the text that should be there.
     private func replaceLetter(with text: String, client: IMKTextInput & NSObjectProtocol) {
         let selection = client.selectedRange()
@@ -1376,7 +1532,17 @@ class KMInputController: IMKInputController {
             compositionIsFallback = true
         }
         supportsTSMDocumentAccess = checkTSMDocumentAccess(client)
-        
+
+        // No caret: maybe a grid's selected cell, whose editor opens with a key we won't get.
+        // A text field focused while watching may be that editor (replayWatchedKey).
+        if compositionIsFallback {
+            watchKeys(in: currentBundleId, fresh: true)
+            checkWatchedKeyUntil = nil
+        } else {
+            checkWatchedKeyUntil = Self.keyWatcher != nil && !useCompositionMode ? Date().addingTimeInterval(1.0) : nil
+            Self.stopWatchingKeysSoon()
+        }
+
         LOG_DEBUG("Activated for bundle: \(currentBundleId), mode: \(useCompositionMode ? "Composition" : "Direct"), TSMDocumentAccess: \(supportsTSMDocumentAccess)")
         
         // Reset engine state
@@ -1396,6 +1562,8 @@ class KMInputController: IMKInputController {
         // should post CGEvents into the newly focused app.
         stopPendingWork()
         flushPendingText(client: sender as? (IMKTextInput & NSObjectProtocol))
+        // What gets focus next may not take text, like a grid's next cell after Return
+        watchKeys(in: currentBundleId, fresh: false)
         LOG_DEBUG("Focus out")
 
         guard let client = sender as? (IMKTextInput & NSObjectProtocol) else {
