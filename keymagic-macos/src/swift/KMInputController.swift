@@ -114,6 +114,7 @@ class KMInputController: IMKInputController {
         // A click may move the caret. Key-press mode doesn't read the app's text back, so
         // start the engine afresh.
         if event.type == .leftMouseDown {
+            deletionCheck = nil  // the caret may move
             if appUsesKeyPresses, let engine = engine {
                 keymagic_engine_reset(engine)
             }
@@ -136,6 +137,14 @@ class KMInputController: IMKInputController {
         if event.type == .keyDown, let first = ownUnicodePresses.first, event.characters == first.text {
             ownUnicodePresses.removeFirst()
             LOG_DEBUG("Own Unicode key press - passing it to the app")
+            return false
+        }
+        // Backstop: KeyMagic posts its Unicode key presses on keycode 0 (the A key). Typed keys
+        // carry ASCII characters (KeyMagic's layout is US), so one with other characters is
+        // ours: never run it through the engine as the A key.
+        if event.type == .keyDown, event.keyCode == 0, let chars = event.characters, !chars.isEmpty,
+           !chars.allSatisfy({ $0.isASCII }), !event.modifierFlags.contains(.option) {
+            LOG_DEBUG("Unicode key press '\(chars)' not on the list - passing it to the app")
             return false
         }
         if event.type == .keyDown, let client = sender as? (IMKTextInput & NSObjectProtocol) {
@@ -272,11 +281,17 @@ class KMInputController: IMKInputController {
         if !useCompositionMode {
             repaired = checkLastEdit(client: client)
         }
+        // Did the last backspaces delete only what they should? (Slate deletes a whole syllable.)
+        if appUsesKeyPresses, checkDeletion(client: client, engine: engine) {
+            // Repaired, and edits from now on. The app may not show the repair yet, so don't
+            // sync the engine (set to the repaired text) to the app's text at this key.
+            repaired = true
+        }
         // The first key in a grid's cell editor: replay the key the editor opened with, together
         // with this one.
         if let until = checkWatchedKeyUntil {
             checkWatchedKeyUntil = nil
-            if Date() < until && !useCompositionMode && !appUsesKeyPresses,
+            if Date() < until && !useCompositionMode,
                let consumed = replayWatchedKey(client: client, engine: engine, virtualKey: virtualKey.rawValue,
                                                character: character, shift: shift, ctrl: ctrl, alt: alt,
                                                capsLock: capsLock) {
@@ -453,6 +468,7 @@ class KMInputController: IMKInputController {
                 deleteFailedLastTime = true
                 if deleteCount > 1 || !textToInsert.isEmpty {
                     LOG_DEBUG("Key-press mode - the backspace itself, \(deleteCount - 1) more, then '\(textToInsert)'")
+                    expectDeletion(deleteCount: deleteCount, text: textToInsert, output: output, client: client)
                     postKeyPresses(backspaces: deleteCount - 1, text: textToInsert)
                 }
             } else if deleteCount == 0 && !textToInsert.isEmpty && keyPressesIdle
@@ -465,6 +481,9 @@ class KMInputController: IMKInputController {
                 client.insertText(textToInsert, replacementRange: NSRange(location: NSNotFound, length: 0))
             } else if deleteCount > 0 || !textToInsert.isEmpty {
                 LOG_DEBUG("Key-press mode - \(deleteCount) backspaces, then '\(textToInsert)'")
+                if deleteCount > 0 {
+                    expectDeletion(deleteCount: deleteCount, text: textToInsert, output: output, client: client)
+                }
                 postKeyPresses(backspaces: deleteCount, text: textToInsert)
             }
             return
@@ -583,9 +602,16 @@ class KMInputController: IMKInputController {
     /// one wrong correction, and composition works everywhere).
     private static var ignoredEditsApps: [String: Date] = [:]
 
+    /// Direct mode types with key presses (Accessibility access is required), except in a
+    /// field whose backspaces delete too much (see checkDeletion).
     private var appUsesKeyPresses: Bool {
-        !useCompositionMode && fieldIgnoresEdits && KMConfiguration.shared.canUseKeyPresses
+        !useCompositionMode && !fieldUsesEdits && KMConfiguration.shared.canUseKeyPresses
     }
+
+    /// The field deletes more than one character per backspace (Slate, as in Discord): it gets
+    /// input-method edits instead, which it applies as asked. Not composition mode: Slate drops
+    /// focus when a composition's text changes before its end, as on Windows.
+    private var fieldUsesEdits = false
 
     /// Composition mode for a field that ignores edits, when key presses aren't available.
     /// The text typed so far stays as it is; composing starts afresh.
@@ -623,6 +649,7 @@ class KMInputController: IMKInputController {
         ownKeyPresses.removeAll()
         ownUnicodePresses.removeAll()
         waitingSteps.removeAll()
+        deletionCheck = nil
     }
 
     /// Puts typed text that isn't in yet (waiting behind key presses, or marked until the next
@@ -937,8 +964,10 @@ class KMInputController: IMKInputController {
         guard AXIsProcessTrusted() else { return }
         Self.keyWatcher = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
             // Only in that app, and only while KeyMagic is the input source
-            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KMInputController.watchedBundle,
-                  KMInputController.keyMagicIsInputSource() else {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let ours = KMInputController.keyMagicIsInputSource()
+            guard front == KMInputController.watchedBundle, ours else {
+                LOG_DEBUG("Stopped watching keys (front app \(front ?? "none"), KeyMagic input: \(ours))")
                 KMInputController.stopWatchingKeysNow()
                 return
             }
@@ -948,6 +977,7 @@ class KMInputController: IMKInputController {
             } else {
                 KMInputController.watchedKeys.append((event.keyCode, event.characters!, event.modifierFlags, Date()))
                 KMInputController.watchedKeys = Array(KMInputController.watchedKeys.suffix(3))
+                LOG_DEBUG("Watched a key: '\(event.characters!)' (keycode \(event.keyCode))")
             }
         }
         LOG_DEBUG("Watching keys in \(bundle) while nothing that takes text may have focus")
@@ -1047,7 +1077,11 @@ class KMInputController: IMKInputController {
 
         let replaced = NSRange(location: selection.location - 1 - context.utf16.count, length: context.utf16.count + 1)
         LOG_DEBUG("Replaying the watched key '\(letter)' with this one: \(replaced) -> '\(text)'")
-        client.insertText(text, replacementRange: replaced)
+        if appUsesKeyPresses {
+            postKeyPresses(backspaces: replaced.length, text: text)
+        } else {
+            client.insertText(text, replacementRange: replaced)
+        }
         return consumed
     }
 
@@ -1131,6 +1165,78 @@ class KMInputController: IMKInputController {
         }
     }
 
+    // MARK: - Checking backspaces (key-press mode)
+
+    /// What the last step of backspaces should leave: the caret before it, the units it
+    /// deletes, the text before the deletion that it keeps, and the text it types.
+    private var deletionCheck: (client: IMKTextInput & NSObjectProtocol, caret: Int, deleted: Int,
+                                kept: String, inserted: String, at: Date)?
+
+    /// Records a check for the backspaces about to be posted. Only when nothing of KeyMagic's
+    /// is on its way: otherwise the caret read now is behind, and fast typing would look like
+    /// a wrong deletion.
+    private func expectDeletion(deleteCount: Int, text: String, output: ProcessKeyOutput,
+                                client: IMKTextInput & NSObjectProtocol) {
+        deletionCheck = nil
+        guard keyPressesIdle, Date().timeIntervalSince(lastKeyPost) > 0.03,
+              let composingPtr = output.composing_text else { return }
+        let composing = String(cString: composingPtr) as NSString
+        let inserted = text as NSString
+        let caret = client.selectedRange()
+        guard caret.location != NSNotFound, caret.length == 0, caret.location >= deleteCount,
+              composing.length >= inserted.length,
+              composing.substring(from: composing.length - inserted.length) == text else { return }
+        let kept = composing.substring(to: composing.length - inserted.length)
+        deletionCheck = (client, caret.location, deleteCount, kept, text, Date())
+    }
+
+    /// At the next key, once KeyMagic's key presses are in: if the backspaces deleted more than
+    /// they should (Slate, as in Discord, deletes a whole syllable with a ZWNJ), put the lost
+    /// text back with one edit and use edits in this field. Returns true if it did.
+    private func checkDeletion(client: IMKTextInput & NSObjectProtocol,
+                               engine: UnsafeMutablePointer<EngineHandle?>) -> Bool {
+        guard let check = deletionCheck else { return false }
+        if Date().timeIntervalSince(check.at) > 2 || check.client !== client {
+            deletionCheck = nil
+            return false
+        }
+        // Not yet: KeyMagic's keys may still be on their way
+        guard keyPressesIdle, Date().timeIntervalSince(lastKeyPost) > 0.03 else { return false }
+        deletionCheck = nil
+
+        let insertedLength = (check.inserted as NSString).length
+        let expected = check.caret - check.deleted + insertedLength
+        let caret = client.selectedRange()
+        guard caret.location != NSNotFound, caret.length == 0 else { return false }
+        let lost = expected - caret.location
+        guard lost > 0 else { return false }  // as expected (or something else changed: leave it)
+
+        // The text should end with what was typed, after the kept text missing its last units
+        let kept = check.kept as NSString
+        guard lost <= kept.length, caret.location >= insertedLength else { return false }
+        var actual = NSRange()
+        let readLength = min(caret.location, kept.length - lost + insertedLength)
+        guard let before = client.string(from: NSRange(location: caret.location - readLength, length: readLength),
+                                         actualRange: &actual) else { return false }
+        let expectedTail = kept.substring(to: kept.length - lost) + check.inserted
+        guard (expectedTail as NSString).length >= readLength,
+              before == (expectedTail as NSString).substring(from: (expectedTail as NSString).length - readLength) else {
+            LOG_DEBUG("Backspaces deleted \(lost) units too many, but the text isn't as expected - leaving it")
+            return false
+        }
+
+        let missing = kept.substring(from: kept.length - lost)
+        LOG_DEBUG("Backspaces deleted \(lost) units too many - putting '\(missing)' back, edits in this field")
+        // Replace what was typed with the lost text and it, so the caret ends after both (an
+        // insert in front leaves the caret between them)
+        client.insertText(missing + check.inserted,
+                          replacementRange: NSRange(location: caret.location - insertedLength, length: insertedLength))
+        // The engine continues from the repaired text
+        (check.kept + check.inserted).withCString { _ = keymagic_engine_set_composition(engine, $0) }
+        fieldUsesEdits = true
+        return true
+    }
+
     /// Characters posted as Unicode key presses. They normally skip the input method; if one
     /// reaches it, it goes to the app as it is (its keycode isn't the user's key).
     private var ownUnicodePresses: [(text: String, at: Date)] = []
@@ -1139,10 +1245,8 @@ class KMInputController: IMKInputController {
     /// Safari doesn't: its pages get keys after the input method has seen them, and Unicode
     /// key presses skip it, so their text can land before the backspaces. It keeps the marker.
     private static func usesUnicodeKeyPresses(_ bundleId: String) -> Bool {
-        let chromium = ["com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac",
-                        "org.chromium.Chromium", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
-                        "company.thebrowser.Browser"]
-        return chromium.contains { bundleId == $0 || bundleId.hasPrefix($0 + ".") }
+        let safari = ["com.apple.Safari", "com.apple.SafariTechnologyPreview"]
+        return !safari.contains(bundleId)
     }
 
     /// Debug helper: log the caret position and the few units before it.
@@ -1573,6 +1677,7 @@ class KMInputController: IMKInputController {
         stopPendingWork()
         flushPendingText(client: nil)  // the last client's went in at deactivateServer
         keydownEditor = false  // until the field shows it types keys' letters (checkLastEdit)
+        fieldUsesEdits = false
         pendingFix = nil
         fieldIgnoresEdits = false
         if !useCompositionMode, let last = Self.ignoredEditsApps[currentBundleId] {
@@ -1582,6 +1687,10 @@ class KMInputController: IMKInputController {
                 fieldIgnoresEdits = true
                 useCompositionMode = !keyPresses
             }
+        }
+        if !useCompositionMode && !KMConfiguration.shared.canUseKeyPresses {
+            LOG_DEBUG("No Accessibility access - using composition mode")
+            useCompositionMode = true  // not compositionIsFallback: that returns to direct mode
         }
         if !useCompositionMode && !clientReportsCaret(client) {
             LOG_DEBUG("Client doesn't report the caret position - using composition mode")

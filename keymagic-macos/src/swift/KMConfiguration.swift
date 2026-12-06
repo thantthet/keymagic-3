@@ -144,8 +144,10 @@ public class KMConfiguration {
     /// Whether the user chose key presses for apps that don't apply edits (Google Docs), and
     /// macOS allows posting them (Accessibility access). Otherwise those fall back to
     /// composition mode.
+    /// Direct mode types with key presses, like SendInput on Windows, so it needs Accessibility
+    /// access; without it, KeyMagic uses composition mode.
     public var canUseKeyPresses: Bool {
-        return (config?.general.useKeyPresses ?? false) && accessibilityAllowed
+        return accessibilityAllowed
     }
 
     /// Whether macOS lets the input method post key presses, as of the last look (every 2 s
@@ -432,7 +434,9 @@ public class KMConfiguration {
                 recordedAccessibility = trusted
             }
         }
-        let watch = config?.general.useKeyPresses ?? false
+        // Always watched: direct mode depends on it, and a revoked permission must switch
+        // KeyMagic to composition mode instead of eating keys
+        let watch = true
         if watch && accessibilityTimer == nil {
             accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 self?.recordAccessibilityStatus()
