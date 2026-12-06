@@ -97,6 +97,14 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
               </button>
             </div>
+            <div class="setup-banner" id="access-banner" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              <div class="setup-banner-text">
+                <strong>Let KeyMagic type</strong>
+                <span>macOS needs to allow KeyMagic to send key presses. Until then, it underlines the text as you type.</span>
+              </div>
+              <button class="btn btn-primary btn-sm" id="access-banner-btn" onclick="allowTyping()">Allow…</button>
+            </div>
             <div class="keyboard-list" id="keyboard-list" role="list"></div>
           </section>
           <section class="kb-detail" id="keyboard-detail" aria-live="polite"></section>

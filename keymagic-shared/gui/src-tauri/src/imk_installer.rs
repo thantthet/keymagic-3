@@ -198,6 +198,53 @@ pub fn open_input_sources_settings() -> Result<(), String> {
     Ok(())
 }
 
+fn input_method_running() -> bool {
+    Command::new("pgrep")
+        .args(["-f", "Input Methods/KeyMagic3-Server.app"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Starts the input method in the background if it isn't running. macOS only starts it when
+/// something first uses KeyMagic, so right after an install it may not be running, and only a
+/// running input method sees a request in the config.
+async fn start_input_method() {
+    if input_method_running() {
+        return;
+    }
+    let _ = Command::new("open")
+        .args(["-g", "-j"])
+        .arg(get_user_imk_path())
+        .output();
+    for _ in 0..30 {
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        if input_method_running() {
+            break;
+        }
+    }
+    // Let it load the config and start watching it
+    tokio::time::sleep(tokio::time::Duration::from_millis(700)).await;
+}
+
+/// Asks the input method to show macOS's Accessibility request. It types with key presses, so
+/// it needs the access, and the request has to come from it: the access is its own. It shows
+/// the request when this value changes, never while the user types, and only if not allowed.
+#[tauri::command]
+pub async fn request_accessibility(app: AppHandle) -> Result<(), String> {
+    start_input_method().await;
+    let state = app.state::<crate::commands::AppState>();
+    let platform = state.get_platform();
+    let mut config = platform.load_config().map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    config.general.accessibility_requested = Some(now.to_string());
+    platform.save_config(&config).map_err(|e| e.to_string())?;
+    platform.notify_settings_changed().map_err(|e| e.to_string())
+}
+
 /// Install or update the IMK bundle
 #[tauri::command]
 pub async fn install_imk_bundle(app: AppHandle) -> Result<InstallResult, String> {
@@ -273,6 +320,12 @@ pub async fn install_imk_bundle(app: AppHandle) -> Result<InstallResult, String>
     // Check if KeyMagic is already enabled in system
     let already_enabled = is_keymagic_enabled();
     
+    // Direct mode types with key presses, which needs Accessibility access: have the new input
+    // method ask for it now, while the user is in the app (it only asks if it isn't allowed)
+    if let Err(error) = request_accessibility(app.clone()).await {
+        eprintln!("Couldn't ask for Accessibility access: {}", error);
+    }
+
     // Plain text: the windows that show it escape it.
     let message = if already_enabled {
         "The KeyMagic input method is updated and ready to use.".to_string()

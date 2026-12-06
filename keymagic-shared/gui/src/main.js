@@ -696,6 +696,7 @@ window.toggleShowSwitchNotice = async function() {
 // given or taken away in System Settings at any time.
 let typingAccessTimer = null;
 let typingAccessRequested = false;
+let imkInstalled = false;
 async function updateTypingAccess() {
   const pill = document.getElementById('typing-access-pill');
   const text = document.getElementById('typing-access-text');
@@ -717,6 +718,11 @@ async function updateTypingAccess() {
       'Until then, KeyMagic underlines the text as you type, in every app.';
   button.hidden = allowed;
   button.textContent = typingAccessRequested ? 'Open System Settings…' : 'Allow…';
+  // The Keyboards page says so too, once the input method is installed
+  const banner = document.getElementById('access-banner');
+  if (banner) banner.hidden = allowed || !imkInstalled;
+  const bannerButton = document.getElementById('access-banner-btn');
+  if (bannerButton) bannerButton.textContent = button.textContent;
   if (!typingAccessTimer) {
     typingAccessTimer = setInterval(updateTypingAccess, 2000);
   }
@@ -1880,6 +1886,8 @@ async function loadIMKStatus() {
 
   try {
     const imkInfo = await invoke('check_imk_status');
+    imkInstalled = !!imkInfo.installed;
+    updateTypingAccess();
     const version = imkInfo.version || 'unknown';
 
     if (!imkInfo.installed) {
@@ -3118,6 +3126,8 @@ async function updateSetupBanner() {
     try {
       const imk = await invoke('check_imk_status');
       show = imk.installed && !imk.enabled_in_system;
+      imkInstalled = !!imk.installed;  // for the access banner
+      updateTypingAccess();
     } catch (error) {
       show = false;
     }
