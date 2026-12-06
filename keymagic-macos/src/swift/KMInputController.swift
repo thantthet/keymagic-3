@@ -132,6 +132,12 @@ class KMInputController: IMKInputController {
             }
             return false
         }
+        ownUnicodePresses.removeAll { Date().timeIntervalSince($0.at) > 0.5 }
+        if event.type == .keyDown, let first = ownUnicodePresses.first, event.characters == first.text {
+            ownUnicodePresses.removeFirst()
+            LOG_DEBUG("Own Unicode key press - passing it to the app")
+            return false
+        }
         if event.type == .keyDown, let client = sender as? (IMKTextInput & NSObjectProtocol) {
             insertPendingText(client: client)  // before anything this key does
         }
@@ -409,6 +415,19 @@ class KMInputController: IMKInputController {
                 }
                 LOG_DEBUG("Correcting the key's letter as part of this key")
             }
+            // Typed fast, the last key's text can still be marked. If this key only changes that
+            // text (‌ေ to တေ), change the marked text: committing it at once and replacing it in
+            // the same key leaves Keep with both (Chromium still has the composition).
+            if deleteCount > 0 && !textToInsert.isEmpty, let pending = pendingMarked, pending.client === client {
+                let markedText = pending.text as NSString
+                let marked = client.markedRange()
+                if deleteCount <= markedText.length && marked.location != NSNotFound && marked.length > 0 {
+                    LOG_DEBUG("Still marked - changing the marked text instead of committing and replacing")
+                    markUntilNextKey(markedText.substring(to: markedText.length - deleteCount) + textToInsert,
+                                     client: client)
+                    return
+                }
+            }
             let caret = caretRange(client)
             if deleteCount > 0 && !textToInsert.isEmpty && caret.location != NSNotFound && caret.location >= deleteCount {
                 replaceInKeydownEditor(deleteUnits: deleteCount, text: textToInsert, caret: caret.location, client: client)
@@ -436,9 +455,12 @@ class KMInputController: IMKInputController {
                     LOG_DEBUG("Key-press mode - the backspace itself, \(deleteCount - 1) more, then '\(textToInsert)'")
                     postKeyPresses(backspaces: deleteCount - 1, text: textToInsert)
                 }
-            } else if deleteCount == 0 && !textToInsert.isEmpty && keyPressesIdle {
+            } else if deleteCount == 0 && !textToInsert.isEmpty && keyPressesIdle
+                        && !Self.usesUnicodeKeyPresses(currentBundleId) {
                 // Nothing to delete and nothing of KeyMagic's on its way: these fields take plain
-                // inserts, so skip the marker key and its wait, which make typing feel slow.
+                // inserts, so skip the marker key and its wait, which make typing feel slow. (Not
+                // in Chrome-based browsers: their Unicode key presses need no marker, and an
+                // insert of one character there reaches Google Keep as the key's Latin letter.)
                 LOG_TEXT("Key-press mode - inserting directly", textToInsert)
                 client.insertText(textToInsert, replacementRange: NSRange(location: NSNotFound, length: 0))
             } else if deleteCount > 0 || !textToInsert.isEmpty {
@@ -599,6 +621,7 @@ class KMInputController: IMKInputController {
         editCheck = nil
         pendingFix = nil
         ownKeyPresses.removeAll()
+        ownUnicodePresses.removeAll()
         waitingSteps.removeAll()
     }
 
@@ -1075,7 +1098,24 @@ class KMInputController: IMKInputController {
             add(CGKeyCode(kVK_Delete), text: nil)
         }
         if !step.text.isEmpty {
-            add(Self.markerKey, text: step.text)
+            if Self.usesUnicodeKeyPresses(currentBundleId) {
+                // Like SendInput's Unicode keys on Windows: the keydown carries the character, so
+                // a page that types keydowns' letters itself (Google Keep) types this one too.
+                // They follow the backspaces in the same queue and don't come back here.
+                for ch in step.text {
+                    ownUnicodePresses.append((String(ch), Date()))
+                    let units = Array(String(ch).utf16)
+                    for down in [true, false] {
+                        guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+                        event.flags = []
+                        event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                        events.append(event)
+                    }
+                }
+                LOG_TEXT("Key-press mode - posting Unicode key presses", step.text)
+            } else {
+                add(Self.markerKey, text: step.text)
+            }
         }
         guard !events.isEmpty else {
             postNextStep()
@@ -1086,6 +1126,23 @@ class KMInputController: IMKInputController {
         for event in events {
             event.post(tap: .cghidEventTap)
         }
+        if ownKeyPresses.isEmpty {
+            postNextStep()  // text alone: nothing comes back to wait for
+        }
+    }
+
+    /// Characters posted as Unicode key presses. They normally skip the input method; if one
+    /// reaches it, it goes to the app as it is (its keycode isn't the user's key).
+    private var ownUnicodePresses: [(text: String, at: Date)] = []
+
+    /// Chrome-based browsers take Unicode key presses in order with the backspaces before them.
+    /// Safari doesn't: its pages get keys after the input method has seen them, and Unicode
+    /// key presses skip it, so their text can land before the backspaces. It keeps the marker.
+    private static func usesUnicodeKeyPresses(_ bundleId: String) -> Bool {
+        let chromium = ["com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac",
+                        "org.chromium.Chromium", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
+                        "company.thebrowser.Browser"]
+        return chromium.contains { bundleId == $0 || bundleId.hasPrefix($0 + ".") }
     }
 
     /// Debug helper: log the caret position and the few units before it.
