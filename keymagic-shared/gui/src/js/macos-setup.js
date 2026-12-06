@@ -107,26 +107,55 @@ async function installIMK() {
     if (result.requires_logout) {
         detail += `${detail ? '<br>' : ''}Log out and back in for it to take effect.`;
     }
+    let allowed = true;
+    try {
+        allowed = await invoke('input_method_has_accessibility');
+    } catch (error) {
+        console.error('Failed to check Accessibility access:', error);
+    }
+    if (!allowed) {
+        detail += `${detail ? '<br><br>' : ''}<strong>Let KeyMagic type.</strong> KeyMagic types by sending key presses, `
+            + 'so macOS has to allow it. Click Allow…, then in the request from macOS open System Settings '
+            + 'and turn on KeyMagic3-Server. Until then, KeyMagic underlines the text as you type.';
+    }
     showResult(true, 'Input method installed', detail);
     laterBtn.remove();
+    installBtn.removeEventListener('click', installIMK);
+
+    // The steps left, one per click of the main button: allow typing, then add KeyMagic to
+    // Input Sources if it isn't there yet
+    const steps = [];
+    if (!allowed) {
+        steps.push({ label: 'Allow…', run: () => invoke('request_accessibility') });
+    }
     if (!result.already_enabled) {
-        // Next step: add it in Input Sources
-        installBtn.textContent = 'Open Input Sources';
-        installBtn.onclick = () => {
-            invoke('open_input_sources_settings').catch((error) => console.error('Failed to open settings:', error));
+        steps.push({ label: 'Open Input Sources', run: () => invoke('open_input_sources_settings') });
+    }
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.className = 'btn btn-secondary';
+    done.textContent = 'Done';
+    done.addEventListener('click', closeSetupDialog);
+    const next = () => {
+        const step = steps.shift();
+        if (!step) {
             closeSetupDialog();
-        };
-        installBtn.removeEventListener('click', installIMK);
-        const done = document.createElement('button');
-        done.type = 'button';
-        done.className = 'btn btn-secondary';
-        done.textContent = 'Done';
-        done.addEventListener('click', closeSetupDialog);
+            return;
+        }
+        step.run().catch((error) => console.error('Setup step failed:', error));
+        if (steps.length) {
+            installBtn.textContent = steps[0].label;
+        } else {
+            done.remove();
+            installBtn.textContent = 'Done';
+        }
+    };
+    if (steps.length) {
+        installBtn.textContent = steps[0].label;
         installBtn.before(done);
     } else {
         installBtn.textContent = 'Done';
-        installBtn.removeEventListener('click', installIMK);
-        installBtn.addEventListener('click', closeSetupDialog);
     }
+    installBtn.onclick = next;
     installBtn.focus();
 }

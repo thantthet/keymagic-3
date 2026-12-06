@@ -320,11 +320,9 @@ pub async fn install_imk_bundle(app: AppHandle) -> Result<InstallResult, String>
     // Check if KeyMagic is already enabled in system
     let already_enabled = is_keymagic_enabled();
     
-    // Direct mode types with key presses, which needs Accessibility access: have the new input
-    // method ask for it now, while the user is in the app (it only asks if it isn't allowed)
-    if let Err(error) = request_accessibility(app.clone()).await {
-        eprintln!("Couldn't ask for Accessibility access: {}", error);
-    }
+    // Start the new input method, so it records whether it has Accessibility access (it types
+    // with key presses). The app explains and asks only when the user clicks Allow.
+    start_input_method().await;
 
     // Plain text: the windows that show it escape it.
     let message = if already_enabled {

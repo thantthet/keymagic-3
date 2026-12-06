@@ -1932,7 +1932,25 @@ window.reinstallIMK = async function() {
   try {
     const result = await invoke('install_imk_bundle');
     
+    let allowed = true;
     if (result.success) {
+      try {
+        allowed = await invoke('input_method_has_accessibility');
+      } catch (error) {
+        console.error('Failed to check Accessibility access:', error);
+      }
+    }
+    if (result.success && !allowed) {
+      // Explain before macOS asks: the request only comes when the user clicks Allow
+      showModal(
+        'Let KeyMagic type',
+        `<p>${escapeHtml(result.message)}</p><p>KeyMagic types by sending key presses, so macOS has to allow it. `
+          + 'Click Allow…, then in the request from macOS open System Settings and turn on KeyMagic3-Server. '
+          + 'Until then, KeyMagic underlines the text as you type.</p>',
+        '<button class="btn btn-secondary" onclick="hideModal()">Not Now</button>'
+          + '<button class="btn btn-primary" onclick="allowTyping(); hideModal();">Allow…</button>'
+      );
+    } else if (result.success) {
       if (result.already_enabled === false) {
         // Show button to open system settings
         showModal(
