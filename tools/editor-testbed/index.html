@@ -677,6 +677,29 @@ editor('sheet', 'Sheets-style grid (imitation)',
   };
 });
 
+editor('keep', 'Keep-style note (imitation)',
+  'types a plain key\'s letter itself on keydown, as Google Keep does; an input method\'s other edits go through the browser',
+  (host) => {
+  host.className = 'ce';
+  host.contentEditable = 'true';
+  host.spellcheck = false;
+  // Like Keep: a keydown for one printable character (not a shortcut, not in a composition)
+  // is cancelled and its letter inserted by the page. In Chromium on macOS, an input method's
+  // one-unit insert during keydown arrives as that key's keypress, so the page's letter wins
+  // ("t" instead of အ) unless the input method works around it.
+  host.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length !== 1) return;
+    e.preventDefault();
+    document.execCommand('insertText', false, e.key);
+  });
+  return {
+    text: () => trimNl(host.innerText),
+    clear: () => { host.textContent = ''; },
+    focus: () => host.focus(),
+  };
+});
+
 editor('jspreadsheet', 'jspreadsheet CE', 'a real grid that starts editing on keydown', async (host) => {
   host.className = 'jss-host';
   for (const href of ['https://cdn.jsdelivr.net/npm/jsuites@5.13.5/dist/jsuites.css',
