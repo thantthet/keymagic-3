@@ -8,6 +8,7 @@ Version 1.3 changes how KeyMagic types on macOS. In direct mode it now sends key
 - **Google Keep, Docs and Sheets**: typing fast no longer leaves Latin letters or mixed-up text, and a Sheets cell opens on the first key.
 - **Discord and editors built like it**: their message box deletes a whole character cluster with each Backspace. KeyMagic notices, puts back what was deleted, and changes the text in that field directly from then on.
 - **Spreadsheet grids such as jspreadsheet**: the first key typed on a selected cell is corrected instead of staying a Latin letter, in Chrome-based browsers and Safari.
+- **Apps such as WPS Office and PhotoCraft**, which typed the key's own letter alongside KeyMagic's text, now switch to composition mode by themselves.
 
 **Windows**
 - **Discord and editors built like it**: typing no longer loses letters when a keyboard changes characters you've already typed, such as ZawCode's ေ before its consonant. KeyMagic notices that the message box deletes a whole character cluster with each Backspace, puts back what was lost, and deletes the same way from then on.
