@@ -265,22 +265,7 @@ class KMInputController: IMKInputController {
         // it, switch to composition (which works anywhere) until the next word.
         updateFallbackMode(client: client, engine: engine)
         
-        // A character marked by the previous key is committed with this key, whatever this
-        // key does, unless the output below already committed it.
-        let markedBefore = pendingMarkedSerial
-        defer {
-            if pendingMarked != nil && pendingMarkedSerial == markedBefore {
-                commitPendingMarked(client: client)
-            }
-        }
-
-        // Did the app apply the last edit? If not, switch the field to key presses or marked
-        // text. While KeyMagic's own key presses are still on their way, or a character is
-        // marked, the app's text is behind the engine's or unreadable, so don't sync to it.
         var repaired = false
-        if !useCompositionMode {
-            repaired = checkLastEdit(client: client)
-        }
         // Did the last backspaces delete only what they should? (Slate deletes a whole syllable.)
         if appUsesKeyPresses, checkDeletion(client: client, engine: engine) {
             // Repaired, and edits from now on. The app may not show the repair yet, so don't
@@ -298,20 +283,12 @@ class KMInputController: IMKInputController {
                 return consumed
             }
         }
-        defer {
-            if let fix = pendingFix {
-                pendingFix = nil  // this key's output didn't use it: correct the letter alone
-                replaceLetter(with: fix, client: client)
-            }
-        }
         dropStaleKeyPresses()
 
-        // Synchronize engine state with client text before processing in direct mode. Not in
-        // key-press mode: those apps don't show KeyMagic their text reliably (Google Docs in
-        // Safari empties its input field after every key), and the engine's text is what was
-        // typed; it's reset instead when the caret may have moved.
-        if !useCompositionMode && !repaired && !appUsesKeyPresses && ownKeyPresses.isEmpty
-            && pendingMarked == nil {
+        // Synchronize engine state with client text before processing, in a field that gets
+        // edits. Not in key-press mode: KeyMagic's own keys may still be on their way, and the
+        // engine's text is what was typed; it's reset instead when the caret may have moved.
+        if !useCompositionMode && !repaired && !appUsesKeyPresses && ownKeyPresses.isEmpty {
             synchronizeEngineWithClient(client: client)
         }
         
@@ -416,48 +393,6 @@ class KMInputController: IMKInputController {
         
         let client = sender
 
-        if keydownEditor && !appUsesKeyPresses {
-            var textToInsert = output.text != nil ? String(cString: output.text!) : ""
-            var deleteCount = Int(output.delete_count)
-            if let fix = pendingFix {
-                // The field has the key's letter where the last character should be. The
-                // engine's output is relative to that character: it either replaces it anyway
-                // or goes after it, so replace the letter with the character plus the output.
-                pendingFix = nil
-                if deleteCount == 0 {
-                    deleteCount = 1
-                    textToInsert = fix + textToInsert
-                }
-                LOG_DEBUG("Correcting the key's letter as part of this key")
-            }
-            // Typed fast, the last key's text can still be marked. If this key only changes that
-            // text (‌ေ to တေ), change the marked text: committing it at once and replacing it in
-            // the same key leaves Keep with both (Chromium still has the composition).
-            if deleteCount > 0 && !textToInsert.isEmpty, let pending = pendingMarked, pending.client === client {
-                let markedText = pending.text as NSString
-                let marked = client.markedRange()
-                if deleteCount <= markedText.length && marked.location != NSNotFound && marked.length > 0 {
-                    LOG_DEBUG("Still marked - changing the marked text instead of committing and replacing")
-                    markUntilNextKey(markedText.substring(to: markedText.length - deleteCount) + textToInsert,
-                                     client: client)
-                    return
-                }
-            }
-            let caret = caretRange(client)
-            if deleteCount > 0 && !textToInsert.isEmpty && caret.location != NSNotFound && caret.location >= deleteCount {
-                replaceInKeydownEditor(deleteUnits: deleteCount, text: textToInsert, caret: caret.location, client: client)
-                return
-            }
-            if deleteCount == 0 && !textToInsert.isEmpty {
-                // Marked even when longer than one unit: Google Sheets opens a cell for editing on
-                // a plain keypress or a composition, not on a committed insert (‌ေ to start).
-                commitPendingMarked(client: client)  // goes in with this key's text
-                markUntilNextKey(textToInsert, client: client)
-                return
-            }
-            // Deletions: as in other fields, below.
-        }
-
         if appUsesKeyPresses {
             let textToInsert = output.text != nil ? String(cString: output.text!) : ""
             let deleteCount = Int(output.delete_count)
@@ -489,7 +424,7 @@ class KMInputController: IMKInputController {
             return
         }
         
-        // Handle text replacement (delete + insert)
+        // Input-method edits: only in a field whose backspaces delete too much (fieldUsesEdits)
         if output.delete_count > 0 || output.text != nil {
             let textToInsert = output.text != nil ? String(cString: output.text!) : ""
             
@@ -497,7 +432,7 @@ class KMInputController: IMKInputController {
                 LOG_DEBUG("Direct mode - replacing \(output.delete_count) characters with '\(textToInsert)'")
                 
                 // Get current selection/cursor position
-                let currentRange = caretRange(client)
+                let currentRange = client.selectedRange()
                 LOG_DEBUG("Current range: location=\(currentRange.location), length=\(currentRange.length)")
                 
                 if currentRange.location != NSNotFound && currentRange.location >= output.delete_count {
@@ -515,9 +450,6 @@ class KMInputController: IMKInputController {
                         LOG_DEBUG("Single-unit backspace - letting the app handle it natively")
                         deleteFailedLastTime = true  // makes handle() pass the key through
                     } else {
-                        commitPendingMarked(client: client, now: true)
-                        rememberEdit(deleteUnits: Int(output.delete_count), insert: textToInsert,
-                                     caret: currentRange.location, client: client)
                         switch replaceBeforeCaret(deleteUnits: Int(output.delete_count),
                                                   insert: textToInsert,
                                                   caret: currentRange.location,
@@ -526,14 +458,12 @@ class KMInputController: IMKInputController {
                         case .done:
                             break
                         case .appDeletesLastScalar:
-                            lastEdit = nil  // the app's backspace finishes it; can't check that
                             deleteFailedLastTime = true  // pass the key so the app deletes the rest
                         case .notAttempted:
                             // Couldn't read or safely widen the text before the caret (e.g. some
                             // Safari fields): replace just the engine's range, as before.
                             LOG_DEBUG("Context replacement not possible - plain replacement")
                             if textToInsert.isEmpty {
-                                lastEdit = nil
                                 deleteFailedLastTime = true  // let the app's backspace delete instead
                             } else {
                                 client.insertText(textToInsert, replacementRange: replacementRange)
@@ -560,24 +490,6 @@ class KMInputController: IMKInputController {
             } else {
                 // Just insert text without deletion
                 LOG_TEXT("Direct mode - inserting text", textToInsert)
-                // A character the previous key marked may still be marked (typed fast). Take
-                // the caret after it (Chromium reports it as selected), then commit it, so
-                // insertText / setMarkedText below doesn't replace it. Not "now": committing
-                // with its range during a key makes Chromium add it again.
-                let caret = caretRange(client)
-                commitPendingMarked(client: client)
-                LOG_DEBUG("Insert at \(caret), marked \(client.markedRange())")
-                if caret.location == 0 || caret.location == NSNotFound || caret.length > 0 {
-                    // The start of an empty field, a selection, or no caret: mark it, so an
-                    // editor that only starts editing on a plain keypress or a composition (a
-                    // Google Sheets cell in Safari, which sends every key the input method
-                    // handles as VKEY_PROCESSKEY) starts.
-                    markUntilNextKey(textToInsert, client: client)
-                    return
-                }
-                if caret.location != NSNotFound && caret.length == 0 {
-                    rememberEdit(deleteUnits: 0, insert: textToInsert, caret: caret.location, client: client)
-                }
                 client.insertText(textToInsert, replacementRange: NSRange(location: NSNotFound, length: 0))
             }
         }
@@ -587,21 +499,6 @@ class KMInputController: IMKInputController {
 
     /// Tags key presses KeyMagic posts ('KMK3'), for anything watching events.
     private static let ownKeyEventMarker: Int64 = 0x4B4D_4B33
-    /// A text field that didn't apply KeyMagic's edits (Google Docs). If the user turned key
-    /// presses on (and macOS allows posting them), it gets real backspace key presses, like
-    /// Windows switching an app to SendInput when a TSF edit doesn't take effect; otherwise
-    /// it falls back to composition mode. Never asks for Accessibility access here, while
-    /// the user is typing: KMConfiguration asks when the setting is turned on.
-    private var fieldIgnoresEdits = false
-
-    /// When an app's field last showed it ignores edits. Google Docs refocuses its input
-    /// often, and macOS gives each focus a new client identifier, so a field can't be
-    /// recognised again; for a while, the app's fields start in the fallback instead. Short
-    /// for key presses (finding out again costs nothing visible, since the edit is redone, and
-    /// key presses don't suit every editor), longer for composition (finding out again costs
-    /// one wrong correction, and composition works everywhere).
-    private static var ignoredEditsApps: [String: Date] = [:]
-
     /// Direct mode types with key presses (Accessibility access is required), except in a
     /// field whose backspaces delete too much (see checkDeletion).
     private var appUsesKeyPresses: Bool {
@@ -613,17 +510,6 @@ class KMInputController: IMKInputController {
     /// focus when a composition's text changes before its end, as on Windows.
     private var fieldUsesEdits = false
 
-    /// Composition mode for a field that ignores edits, when key presses aren't available.
-    /// The text typed so far stays as it is; composing starts afresh.
-    private func composeInsteadOfEditing() {
-        LOG_DEBUG("Using composition mode in this field")
-        if let engine = engine {
-            keymagic_engine_reset(engine)
-        }
-        composingText = ""
-        useCompositionMode = true
-        compositionIsFallback = false
-    }
     /// Text to insert shortly after a marker came back.
     private var pendingText: (text: String, client: IMKTextInput & NSObjectProtocol)?
     private var pendingTextWork: DispatchWorkItem?
@@ -639,32 +525,24 @@ class KMInputController: IMKInputController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
     }
 
-    /// Stops edit checks and queued key presses, when focus leaves or the composition is
-    /// cancelled.
+    /// Stops queued key presses and the backspace check, when focus leaves or the composition
+    /// is cancelled.
     private func stopPendingWork() {
-        lastEdit = nil
-        editCheck?.cancel()
-        editCheck = nil
-        pendingFix = nil
         ownKeyPresses.removeAll()
         ownUnicodePresses.removeAll()
         waitingSteps.removeAll()
         deletionCheck = nil
     }
 
-    /// Puts typed text that isn't in yet (waiting behind key presses, or marked until the next
-    /// key) into the client. Without a client, it's dropped.
+    /// Puts typed text that isn't in yet (waiting behind key presses) into the client. Without
+    /// a client, it's dropped.
     private func flushPendingText(client: (IMKTextInput & NSObjectProtocol)?) {
         if let client = client {
             insertPendingText(client: client)
-            commitPendingMarked(client: client)
         }
         pendingText = nil
         pendingTextWork?.cancel()
         pendingTextWork = nil
-        pendingMarked = nil
-        pendingMarkedCommit?.cancel()
-        pendingMarkedCommit = nil
     }
 
     private func insertPendingText(client: IMKTextInput & NSObjectProtocol) {
@@ -707,229 +585,6 @@ class KMInputController: IMKInputController {
         if !ownKeyPresses.isEmpty, Date().timeIntervalSince(lastKeyPost) > 1 {
             ownKeyPresses.removeAll()
             postNextStep()
-        }
-    }
-
-    /// The last edit, to check at the next key whether the app applied it.
-    private var lastEdit: (before: String, beforeCaret: Int, after: String, afterCaret: Int,
-                           replaced: Bool, insert: String, letter: String)?
-
-    private func rememberEdit(deleteUnits: Int, insert: String, caret: Int,
-                              client: IMKTextInput & NSObjectProtocol) {
-        lastEdit = nil
-        let length = min(caret, deleteUnits + 8)
-        guard length >= deleteUnits else { return }
-        var actual = NSRange()
-        let before = length == 0 ? "" :
-            (client.string(from: NSRange(location: caret - length, length: length), actualRange: &actual) ?? "")
-        guard before.utf16.count == length else { return }
-        let kept = String(utf16CodeUnits: Array(before.utf16.dropLast(deleteUnits)), count: length - deleteUnits)
-        let after = kept + insert
-        lastEdit = (before, caret, after, caret - deleteUnits + insert.utf16.count, deleteUnits > 0,
-                    insert, currentKeyChars)
-        checkEditSoon(client: client, secondLook: false)
-    }
-
-    private enum EditOutcome { case applied, unchanged, keysLetter, unknown }
-    private var editCheck: DispatchWorkItem?
-
-    /// IMK has no edit session to check an edit in, and browsers apply edits a moment later, so
-    /// look shortly after instead of waiting for the next key (which still checks, if it comes
-    /// first). Text still unchanged may only be late: look once more before acting on it.
-    private func checkEditSoon(client: IMKTextInput & NSObjectProtocol, secondLook: Bool) {
-        editCheck?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self, let edit = self.lastEdit else { return }
-            switch self.outcome(of: edit, client: client) {
-            case .applied:
-                self.lastEdit = nil
-            case .unchanged where !secondLook:
-                self.checkEditSoon(client: client, secondLook: true)
-            case .unchanged, .keysLetter:
-                _ = self.checkLastEdit(client: client)
-                if let fix = self.pendingFix {
-                    self.pendingFix = nil  // no key to correct it with: correct the letter alone
-                    self.replaceLetter(with: fix, client: client)
-                }
-            case .unknown:
-                break  // left for the next key
-            }
-        }
-        editCheck = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
-    }
-
-    /// The edit is there (applied); the text is as before it (unchanged: ignored, or taken by
-    /// an app that empties its field, like Google Docs in Safari); a one-unit insert came out
-    /// as the key's own letter (Google Keep in Chromium, which types the keydown's letter
-    /// itself); or something else changed, the caret moved or the like (unknown).
-    private func outcome(of edit: (before: String, beforeCaret: Int, after: String, afterCaret: Int,
-                                   replaced: Bool, insert: String, letter: String),
-                         client: IMKTextInput & NSObjectProtocol) -> EditOutcome {
-        let selection = client.selectedRange()
-        guard selection.location != NSNotFound, selection.length == 0 else { return .unknown }
-
-        func text(endingAt end: Int, length: Int) -> String? {
-            guard end >= length else { return nil }
-            if length == 0 { return "" }
-            var actual = NSRange()
-            return client.string(from: NSRange(location: end - length, length: length), actualRange: &actual)
-        }
-
-        if selection.location == edit.afterCaret,
-           text(endingAt: edit.afterCaret, length: edit.after.utf16.count) == edit.after {
-            return .applied
-        }
-        if selection.location == edit.beforeCaret,
-           text(endingAt: edit.beforeCaret, length: edit.before.utf16.count) == edit.before {
-            return .unchanged
-        }
-        if selection.location == edit.afterCaret,
-           edit.insert.utf16.count == 1, edit.letter.utf16.count == 1, edit.letter != edit.insert,
-           text(endingAt: edit.afterCaret, length: 1) == edit.letter {
-            return .keysLetter
-        }
-        return .unknown
-    }
-
-    /// Checks the last edit (a replacement, or an insert). If the field didn't apply it, it
-    /// switches to key presses (redoing the edit where needed), or for Google Keep's kind, to
-    /// marked text. Returns whether it switched (the engine's text is then right; don't sync
-    /// it to the app's).
-    private func checkLastEdit(client: IMKTextInput & NSObjectProtocol) -> Bool {
-        guard let edit = lastEdit else { return false }
-        lastEdit = nil
-        editCheck?.cancel()
-        switch outcome(of: edit, client: client) {
-        case .applied, .unknown:
-            return false
-        case .keysLetter:
-            // Mark text in this field from now on (see markUntilNextKey), and correct the
-            // letter with this key.
-            LOG_DEBUG("The app typed the key's letter instead of the text - marking text in this field")
-            keydownEditor = true
-            pendingFix = edit.insert
-            return true
-        case .unchanged:
-            break
-        }
-        LOG_DEBUG("The app didn't keep an edit")
-
-        fieldIgnoresEdits = true
-        Self.ignoredEditsApps[currentBundleId] = Date()
-        guard KMConfiguration.shared.canUseKeyPresses else {
-            composeInsteadOfEditing()
-            return false
-        }
-        LOG_DEBUG("Switching this field to key presses")
-
-        // An insert that seems ignored was taken by an app that empties its field (Google Docs
-        // in Safari); only a replacement is really ignored, and is redone: delete what differs,
-        // type the rest.
-        guard edit.replaced else { return true }
-        let before = Array(edit.before.utf16), after = Array(edit.after.utf16)
-        var common = 0
-        while common < min(before.count, after.count) && before[common] == after[common] {
-            common += 1
-        }
-        let rest = String(utf16CodeUnits: Array(after[common...]), count: after.count - common)
-        LOG_DEBUG("Redoing the ignored edit - \(before.count - common) backspaces, then '\(rest)'")
-        postKeyPresses(backspaces: before.count - common, text: rest)
-        return true
-    }
-
-    // MARK: - Marked text in keydown editors (Google Keep in Chromium)
-
-
-    /// Google Keep types a plain keydown's letter itself. Chromium sends the keydown as an
-    /// input method's (VKEY_PROCESSKEY, 229) only if the input method leaves marked text or
-    /// inserts more than one unit during it. So in such a field, single characters and
-    /// replacements are marked, as CJK input methods do, and committed with the next key or
-    /// after a short pause (straight after this key can reach the app while it still handles
-    /// it, since this runs in another process). The marking is invisible.
-    private var keydownEditor = false
-    private var pendingFix: String?
-    private var pendingMarked: (text: String, client: IMKTextInput & NSObjectProtocol)?
-    private var pendingMarkedCommit: DispatchWorkItem?
-    private var pendingMarkedSerial = 0
-
-    private func markUntilNextKey(_ text: String, client: IMKTextInput & NSObjectProtocol,
-                                  replacing: NSRange = NSRange(location: NSNotFound, length: 0)) {
-        LOG_TEXT("Marking until the next key", text)
-        // A transparent underline: Chromium draws only what's asked for here (with none at all,
-        // it draws its default one).
-        let attributes: [NSAttributedString.Key: Any] = [
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-            .underlineColor: NSColor.clear
-        ]
-        client.setMarkedText(NSAttributedString(string: text, attributes: attributes),
-                             selectionRange: NSRange(location: (text as NSString).length, length: 0),
-                             replacementRange: replacing)
-        pendingMarked = (text, client)
-        pendingMarkedSerial += 1
-        pendingMarkedCommit?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self, let pending = self.pendingMarked else { return }
-            self.commitPendingMarked(client: pending.client)
-        }
-        pendingMarkedCommit = work
-        // Soon, but not while the app may still be handling this key. Committing it at once
-        // with the next key goes wrong if that key replaces it (Chromium keeps the marked text
-        // and adds it again), so don't leave it marked long.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: work)
-    }
-
-    /// Commits the marked text, if any. During a key press, Chromium commits it together with
-    /// that key's text, after the keydown; with now: true it's committed at once, before a
-    /// replacement that follows. If the app already finished the composition itself (a click
-    /// elsewhere), the text is in and nothing is sent.
-    private func commitPendingMarked(client: IMKTextInput & NSObjectProtocol, now: Bool = false) {
-        guard let pending = pendingMarked else { return }
-        pendingMarked = nil
-        pendingMarkedCommit?.cancel()
-        pendingMarkedCommit = nil
-        guard pending.client === client else {
-            LOG_DEBUG("Marked text: a different client - not committing")
-            return
-        }
-        let marked = client.markedRange()
-        guard marked.location != NSNotFound, marked.length > 0 else {
-            LOG_DEBUG("Marked text: none any more (\(marked)) - not committing")
-            return
-        }
-        LOG_DEBUG("Marked text: committing\(now ? " now" : "") (\(marked))")
-        client.insertText(pending.text,
-                          replacementRange: now ? marked : NSRange(location: NSNotFound, length: 0))
-    }
-
-    /// The selection, or while text is marked, the caret just after it: Chromium reports
-    /// marked text as selected, which would leave it out of the text before the caret.
-    private func caretRange(_ client: IMKTextInput & NSObjectProtocol) -> NSRange {
-        if pendingMarked != nil {
-            let marked = client.markedRange()
-            if marked.location != NSNotFound && marked.length > 0 {
-                return NSRange(location: NSMaxRange(marked), length: 0)
-            }
-        }
-        return client.selectedRange()
-    }
-
-    /// A replacement in a keydown editor, applied at once and whole, as in other fields. (Google
-    /// Keep ignores a replacement range on marked text, and drops a replacement applied in the
-    /// same key press as new marked text.) A character marked from the last key is committed
-    /// first, at once, so it's in before the replacement, and it makes Chromium send this
-    /// keydown as an input method's.
-    private func replaceInKeydownEditor(deleteUnits: Int, text: String, caret: Int,
-                                    client: IMKTextInput & NSObjectProtocol) {
-        commitPendingMarked(client: client, now: true)
-        rememberEdit(deleteUnits: deleteUnits, insert: text, caret: caret, client: client)
-        LOG_DEBUG("Replacing \(deleteUnits) units with '\(text)'")
-        switch replaceBeforeCaret(deleteUnits: deleteUnits, insert: text, caret: caret,
-                                  appBackspaceFollows: false, client: client) {
-        case .notAttempted, .appDeletesLastScalar:
-            client.insertText(text, replacementRange: NSRange(location: caret - deleteUnits, length: deleteUnits))
-        case .done, .failed:
-            break
         }
     }
 
@@ -1083,14 +738,6 @@ class KMInputController: IMKInputController {
             client.insertText(text, replacementRange: replaced)
         }
         return consumed
-    }
-
-    /// Replaces the letter right before the caret with the text that should be there.
-    private func replaceLetter(with text: String, client: IMKTextInput & NSObjectProtocol) {
-        let selection = client.selectedRange()
-        guard selection.location != NSNotFound, selection.location >= 1 else { return }
-        LOG_DEBUG("Correcting the key's letter")
-        client.insertText(text, replacementRange: NSRange(location: selection.location - 1, length: 1))
     }
 
     /// Posts backspaces like Windows' SendInput, then a marker key. The text is inserted when
@@ -1417,7 +1064,7 @@ class KMInputController: IMKInputController {
         LOG_DEBUG("Engine composing text: '\(engineComposingText)'")
         
         // Get text from client before cursor
-        let selectedRange = caretRange(client)
+        let selectedRange = client.selectedRange()
         if selectedRange.location == NSNotFound || selectedRange.location == 0 {
             // No valid cursor position or cursor at beginning
             LOG_DEBUG("No text before cursor to compare")
@@ -1620,6 +1267,15 @@ class KMInputController: IMKInputController {
     /// text is never left behind.
     private func updateFallbackMode(client: IMKTextInput & NSObjectProtocol,
                                     engine: UnsafeMutablePointer<EngineHandle?>) {
+        // Accessibility access taken away while typing here: composition from now on, as for a
+        // field that starts without it (never a bare edit)
+        if !useCompositionMode && !fieldUsesEdits && !KMConfiguration.shared.canUseKeyPresses {
+            LOG_DEBUG("No Accessibility access any more - using composition mode")
+            keymagic_engine_reset(engine)
+            useCompositionMode = true
+            compositionIsFallback = false
+            return
+        }
         if !useCompositionMode {
             if !clientReportsCaret(client) {
                 LOG_DEBUG("Caret position unavailable - falling back to composition mode")
@@ -1676,18 +1332,7 @@ class KMInputController: IMKInputController {
         useCompositionMode = KMConfiguration.shared.shouldUseCompositionMode(for: currentBundleId)
         stopPendingWork()
         flushPendingText(client: nil)  // the last client's went in at deactivateServer
-        keydownEditor = false  // until the field shows it types keys' letters (checkLastEdit)
         fieldUsesEdits = false
-        pendingFix = nil
-        fieldIgnoresEdits = false
-        if !useCompositionMode, let last = Self.ignoredEditsApps[currentBundleId] {
-            let keyPresses = KMConfiguration.shared.canUseKeyPresses
-            if Date().timeIntervalSince(last) < (keyPresses ? 60 : 120) {
-                LOG_DEBUG("A field in this app ignored edits recently - starting in the fallback")
-                fieldIgnoresEdits = true
-                useCompositionMode = !keyPresses
-            }
-        }
         if !useCompositionMode && !KMConfiguration.shared.canUseKeyPresses {
             LOG_DEBUG("No Accessibility access - using composition mode")
             useCompositionMode = true  // not compositionIsFallback: that returns to direct mode
@@ -1728,8 +1373,10 @@ class KMInputController: IMKInputController {
         // should post CGEvents into the newly focused app.
         stopPendingWork()
         flushPendingText(client: sender as? (IMKTextInput & NSObjectProtocol))
-        // What gets focus next may not take text, like a grid's next cell after Return
-        watchKeys(in: currentBundleId, fresh: false)
+        // What gets focus next may not take text, like a grid's next cell after Return. Keys
+        // seen while this text field had focus aren't kept (they were typed here); keys seen
+        // while a client with no caret had focus are (one may have opened the next field).
+        watchKeys(in: currentBundleId, fresh: !compositionIsFallback)
         LOG_DEBUG("Focus out")
 
         guard let client = sender as? (IMKTextInput & NSObjectProtocol) else {
@@ -1763,8 +1410,6 @@ class KMInputController: IMKInputController {
             return
         }
         
-        commitPendingMarked(client: client)
-
         // Commit and reset if in composition mode
         if useCompositionMode {
             commitAndReset(client: client)
