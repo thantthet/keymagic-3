@@ -620,7 +620,7 @@ function loadSettingsPage() {
   loadAutoUpdateSetting();
   loadCycleHotkeys();
   loadShowSwitchNotice();
-  loadUseKeyPresses();
+  updateTypingAccess();
   if (!platformInfo) return;
   loadKeyboardsFolder();
   if (platformInfo.features && platformInfo.features.composition_mode) {
@@ -690,40 +690,52 @@ window.toggleShowSwitchNotice = async function() {
   }
 }
 
-async function loadUseKeyPresses() {
-  const checkbox = document.getElementById('use-key-presses');
-  if (!checkbox) return;
+// macOS: KeyMagic types by sending key presses, which needs Accessibility access for the
+// input method (KeyMagic3-Server). Without it, the input method uses composition mode. It
+// records its access every couple of seconds; show it, and keep looking, since access can be
+// given or taken away in System Settings at any time.
+let typingAccessTimer = null;
+let typingAccessRequested = false;
+async function updateTypingAccess() {
+  const pill = document.getElementById('typing-access-pill');
+  const text = document.getElementById('typing-access-text');
+  const button = document.getElementById('typing-access-btn');
+  if (!pill || !text || !button || !platformInfo || platformInfo.os !== 'macos') return;
+  let allowed = false;
   try {
-    checkbox.checked = await invoke('get_use_key_presses');
+    allowed = await invoke('input_method_has_accessibility');
   } catch (error) {
-    console.error('Failed to load the key presses setting:', error);
+    console.error('Failed to check Accessibility access:', error);
   }
-  updateKeyPressesAccess();
+  pill.hidden = false;
+  pill.className = `status-pill ${allowed ? 'ok' : 'warn'}`;
+  pill.textContent = allowed ? 'Allowed' : 'Not allowed';
+  text.textContent = allowed
+    ? 'KeyMagic types by sending key presses.'
+    : 'KeyMagic types by sending key presses, which macOS has to allow: in Privacy & Security, ' +
+      'open Device Control and Data Access (Accessibility on older macOS) and turn on KeyMagic3-Server. ' +
+      'Until then, KeyMagic underlines the text as you type, in every app.';
+  button.hidden = allowed;
+  button.textContent = typingAccessRequested ? 'Open System Settings…' : 'Allow…';
+  if (!typingAccessTimer) {
+    typingAccessTimer = setInterval(updateTypingAccess, 2000);
+  }
 }
 
-// With the setting on, say so if the input method isn't allowed under Accessibility. It
-// records that itself every couple of seconds, so keep looking while the setting is on.
-let keyPressesAccessTimer = null;
-async function updateKeyPressesAccess() {
-  const checkbox = document.getElementById('use-key-presses');
-  const row = document.getElementById('key-presses-access-row');
-  if (!checkbox || !row || !platformInfo || platformInfo.os !== 'macos') return;
-  let missing = false;
-  if (checkbox.checked) {
-    try {
-      missing = !(await invoke('input_method_has_accessibility'));
-    } catch (error) {
-      console.error('Failed to check Accessibility access:', error);
+// The first click asks the input method to show macOS's request (it adds KeyMagic3-Server to
+// the list); after that, the button opens System Settings.
+window.allowTyping = async function() {
+  try {
+    if (!typingAccessRequested) {
+      typingAccessRequested = true;
+      await invoke('request_accessibility');
+    } else {
+      await invoke('open_accessibility_settings');
     }
+  } catch (error) {
+    console.error('Failed to ask for Accessibility access:', error);
   }
-  row.hidden = !missing;
-  // Access can be given or taken away in System Settings at any time
-  if (checkbox.checked && !keyPressesAccessTimer) {
-    keyPressesAccessTimer = setInterval(updateKeyPressesAccess, 2000);
-  } else if (!checkbox.checked && keyPressesAccessTimer) {
-    clearInterval(keyPressesAccessTimer);
-    keyPressesAccessTimer = null;
-  }
+  updateTypingAccess();
 }
 
 window.openAccessibilitySettings = async function() {
@@ -731,19 +743,6 @@ window.openAccessibilitySettings = async function() {
     await invoke('open_accessibility_settings');
   } catch (error) {
     console.error('Failed to open Accessibility settings:', error);
-  }
-}
-
-window.toggleUseKeyPresses = async function() {
-  const checkbox = document.getElementById('use-key-presses');
-  try {
-    await invoke('set_use_key_presses', { enabled: checkbox.checked });
-    // Give the input method a moment to see the change and record its access
-    setTimeout(updateKeyPressesAccess, 1500);
-  } catch (error) {
-    console.error('Failed to save the key presses setting:', error);
-    showError('Couldn\'t save the setting');
-    checkbox.checked = !checkbox.checked;
   }
 }
 

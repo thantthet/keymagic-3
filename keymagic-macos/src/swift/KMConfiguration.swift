@@ -30,8 +30,10 @@ public class KMConfiguration {
         var previousKeyboardHotkey: String?
         // Show which keyboard was switched to; nil means yes
         var showSwitchNotice: Bool?
-        // Type with key presses where an app doesn't apply edits; nil means no
+        // The old "Type with key presses where needed" setting; no longer used
         var useKeyPresses: Bool?
+        // When the KeyMagic app last asked for Accessibility access (see the config monitor)
+        var accessibilityRequested: String?
         
         private enum CodingKeys: String, CodingKey {
             case startWithSystem = "start_with_system"
@@ -43,6 +45,7 @@ public class KMConfiguration {
             case previousKeyboardHotkey = "previous_keyboard_hotkey"
             case showSwitchNotice = "show_switch_notice"
             case useKeyPresses = "use_key_presses"
+            case accessibilityRequested = "accessibility_requested"
         }
     }
     
@@ -459,11 +462,12 @@ public class KMConfiguration {
         
         configMonitor?.setEventHandler { [weak self] in
             NSLog("KeyMagic: Config file changed, reloading...")
-            let hadKeyPresses = self?.config?.general.useKeyPresses ?? false
+            let lastRequest = self?.config?.general.accessibilityRequested
             self?.loadConfig()
-            // Just turned on in the KeyMagic app: ask for Accessibility access now, while the
-            // user is there, never while they're typing.
-            if !hadKeyPresses, self?.config?.general.useKeyPresses ?? false,
+            // Asked for in the KeyMagic app: show macOS's request now, while the user is there,
+            // never while they're typing. It also adds KeyMagic3-Server to the list in System
+            // Settings.
+            if let request = self?.config?.general.accessibilityRequested, request != lastRequest,
                !(self?.accessibilityIsAllowed() ?? false) {
                 let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
                 _ = AXIsProcessTrustedWithOptions(options)

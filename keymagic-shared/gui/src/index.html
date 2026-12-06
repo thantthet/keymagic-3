@@ -219,6 +219,14 @@
               </div>
               <div class="settings-row">
                 <div class="settings-row-text">
+                  <div class="settings-row-label">Permission to type</div>
+                  <div class="settings-row-sub" id="typing-access-text">Checking…</div>
+                </div>
+                <span class="status-pill" id="typing-access-pill" hidden></span>
+                <button class="btn btn-secondary" id="typing-access-btn" onclick="allowTyping()" hidden>Allow…</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text">
                   <div class="settings-row-label">Input Sources</div>
                   <div class="settings-row-sub">Add or remove KeyMagic from the macOS input menu</div>
                 </div>
@@ -334,23 +342,6 @@
                 <button class="btn btn-secondary" onclick="addHostToCompositionMode()">+ Add App…</button>
               </div>
               <div class="settings-app-list" id="composition-mode-process-list"></div>
-              <div class="settings-row" data-os="macos">
-                <div class="settings-row-text">
-                  <div class="settings-row-label">Type with key presses where needed</div>
-                  <div class="settings-row-sub">Some editors, such as Google Docs, don't accept text directly. KeyMagic underlines the composing text there. Turn this on to type there without the underline. macOS will ask you to let KeyMagic control your Mac.</div>
-                </div>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="use-key-presses" onchange="toggleUseKeyPresses()" aria-label="Type with key presses where needed">
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="settings-row" id="key-presses-access-row" hidden>
-                <div class="settings-row-text">
-                  <div class="settings-row-label"><span class="status-pill warn">Not allowed yet</span></div>
-                  <div class="settings-row-sub">macOS hasn't allowed it, so those editors still show the underline. In Privacy &amp; Security, open Device Control and Data Access (Accessibility on older macOS) and turn on KeyMagic3-Server.</div>
-                </div>
-                <button class="btn btn-secondary" onclick="openAccessibilitySettings()">Open System Settings…</button>
-              </div>
             </div>
             <p class="settings-note">Other apps get text directly as you type. Apps in this list show the composing text underlined until it is finished, which some apps, such as terminals, need.</p>
           </section>

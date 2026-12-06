@@ -43,10 +43,14 @@ pub struct GeneralConfig {
     /// Show which keyboard KeyMagic switched to (the HUD or bubble).
     #[serde(default = "default_true")]
     pub show_switch_notice: bool,
-    /// macOS: where an app doesn't apply the input method's edits (Google Docs), type with
-    /// real key presses instead of falling back to composition. Needs Accessibility access.
+    /// macOS, no longer used: the old "Type with key presses where needed" setting. Direct mode
+    /// now always types with key presses. Kept so older configs still load the same.
     #[serde(default)]
     pub use_key_presses: bool,
+    /// macOS: when the app last asked the input method to request Accessibility access (it
+    /// shows macOS's request when this changes, never while the user types).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessibility_requested: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -205,8 +205,7 @@ pub fn run() {
             commands::set_cycle_hotkey,
             commands::get_show_switch_notice,
             commands::set_show_switch_notice,
-            commands::get_use_key_presses,
-            commands::set_use_key_presses,
+            commands::request_accessibility,
             legacy_keymagic::find_legacy_keymagic,
             legacy_keymagic::remove_legacy_keymagic,
             #[cfg(target_os = "linux")]

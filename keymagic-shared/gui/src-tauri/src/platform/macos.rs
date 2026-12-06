@@ -55,6 +55,7 @@ impl MacOSBackend {
                 previous_keyboard_hotkey: None,
                 show_switch_notice: true,
                 use_key_presses: false,
+                accessibility_requested: None,
             },
             keyboards: KeyboardsConfig {
                 active: None,

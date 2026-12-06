@@ -688,18 +688,17 @@ pub fn set_show_switch_notice(state: State<AppState>, enabled: bool) -> Result<(
     platform.notify_settings_changed().map_err(|e| e.to_string())
 }
 
-/// macOS: whether to type with key presses where an app doesn't apply edits
+/// macOS: asks the input method to show macOS's Accessibility request. It needs the access to
+/// type with key presses; the request has to come from it, since the access is its own.
 #[tauri::command]
-pub fn get_use_key_presses(state: State<AppState>) -> Result<bool, String> {
-    let config = state.get_platform().load_config().map_err(|e| e.to_string())?;
-    Ok(config.general.use_key_presses)
-}
-
-#[tauri::command]
-pub fn set_use_key_presses(state: State<AppState>, enabled: bool) -> Result<(), String> {
+pub fn request_accessibility(state: State<AppState>) -> Result<(), String> {
     let platform = state.get_platform();
     let mut config = platform.load_config().map_err(|e| e.to_string())?;
-    config.general.use_key_presses = enabled;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    config.general.accessibility_requested = Some(now.to_string());
     platform.save_config(&config).map_err(|e| e.to_string())?;
     platform.notify_settings_changed().map_err(|e| e.to_string())
 }
