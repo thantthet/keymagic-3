@@ -329,8 +329,18 @@ STDAPI CKeyMagicTextService::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMg
             InitTextEditSink();
             InitMouseSink();
             
+            // Some web editors (Quill, Draft.js) make Chromium switch TSF documents right after
+            // our first SendInput in an empty field. The text we sent may not be in the document
+            // yet, so a sync now would cut the engine's text short (u200c u1031 read back as just
+            // u200c). Within the same window OnEndEdit ignores selection changes for, keep it.
+            DWORD sinceSendInput = GetTickCount() - m_lastSendInputTime;
+            if (m_pEngine && pContext && m_lastSendInputTime > 0 && sinceSendInput < 100)
+            {
+                DEBUG_LOG(L"Focus changed within " + std::to_wstring(sinceSendInput) +
+                          L"ms of SendInput - keeping engine state");
+            }
             // Sync engine with document content instead of resetting
-            if (m_pEngine && pContext)
+            else if (m_pEngine && pContext)
             {
                 DEBUG_LOG(L"Syncing engine with document on focus change");
                 
