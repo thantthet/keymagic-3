@@ -514,12 +514,12 @@ STDAPI CKeyMagicTextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARA
 
     // Check if this is our own SendInput by examining the extra info
     // Skip this check on Windows 10 due to unreliable GetMessageExtraInfo behavior
-    if (!m_isWindows10)
+    if (wParam == VK_BACK && !m_isWindows10)
     {
         ULONG_PTR extraInfo = GetMessageExtraInfo();
         if (extraInfo == KEYMAGIC_EXTRAINFO_SIGNATURE)
         {
-            DEBUG_LOG(L"Skipping key event from our SendInput");
+            DEBUG_LOG(L"Skipping VK_BACK event from our SendInput");
             return S_OK;
         }
     }
@@ -736,11 +736,11 @@ STDAPI CKeyMagicTextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lP
     
     // Skip other keys with our signature
     // Skip this check on Windows 10 due to unreliable GetMessageExtraInfo behavior
-    if (!m_isWindows10)
+    if (wParam == VK_BACK && !m_isWindows10)
     {
         if (extraInfo == KEYMAGIC_EXTRAINFO_SIGNATURE)
         {
-            DEBUG_LOG(L"Skipping key event from our SendInput");
+            DEBUG_LOG(L"Skipping VK_BACK event from our SendInput");
             return S_OK;
         }
     }
