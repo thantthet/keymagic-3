@@ -590,7 +590,10 @@ async function setupTelemetry() {
   }
   const toggle = document.getElementById('telemetry-toggle');
   if (toggle) toggle.checked = status.enabled;
-  const answered = localStorage.getItem(TELEMETRY_ANSWERED) === '1' || (status.notice_shown && !status.enabled);
+  // Until the notice has been shown, show it whatever this page remembers.
+  if (!status.notice_shown) localStorage.removeItem(TELEMETRY_ANSWERED);
+  const answered = status.notice_shown &&
+    (localStorage.getItem(TELEMETRY_ANSWERED) === '1' || !status.enabled);
   const banner = document.getElementById('telemetry-banner');
   if (banner) banner.hidden = answered;
   if (!answered && !status.notice_shown) {

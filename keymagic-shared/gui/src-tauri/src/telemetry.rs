@@ -24,9 +24,12 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
-/// PostHog project API key. It's public by design (it can only send events).
-/// Empty: nothing is sent, and events are only logged.
-const POSTHOG_KEY: &str = "";
+/// PostHog project API key (EU project 389365). It's public by design (it can
+/// only send events).
+/// Empty: nothing is sent, and events are only logged. Debug builds only log
+/// too, unless KEYMAGIC_TELEMETRY_SEND is set; what they send is marked
+/// `debug_build`.
+const POSTHOG_KEY: &str = "phc_BzVtJ56brqhqkeBS4ZV6UtAdntWAx6StrtqRMQXwnjMw";
 const POSTHOG_URL: &str = "https://eu.i.posthog.com/batch/";
 const DAILY_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -118,7 +121,16 @@ fn common_properties() -> Map<String, Value> {
     // Anonymous events: no person profiles, no location from the IP address.
     props.insert("$process_person_profile".into(), json!(false));
     props.insert("$geoip_disable".into(), json!(true));
+    if cfg!(debug_assertions) {
+        props.insert("debug_build".into(), json!(true));
+    }
     props
+}
+
+/// Whether events go to PostHog, rather than only to the log.
+fn sends() -> bool {
+    !POSTHOG_KEY.is_empty()
+        && (!cfg!(debug_assertions) || std::env::var_os("KEYMAGIC_TELEMETRY_SEND").is_some())
 }
 
 fn http_client() -> Result<reqwest::Client, reqwest::Error> {
@@ -141,8 +153,8 @@ async fn send(event: &str, distinct_id: &str, properties: Map<String, Value>) ->
             "properties": all,
         }],
     });
-    if POSTHOG_KEY.is_empty() {
-        log::info!("Telemetry (not sent, no project key): {}", payload["batch"][0]);
+    if !sends() {
+        log::info!("Telemetry (not sent): {}", payload["batch"][0]);
         return true;
     }
     let result = match http_client() {
@@ -150,7 +162,10 @@ async fn send(event: &str, distinct_id: &str, properties: Map<String, Value>) ->
         Err(e) => Err(e),
     };
     match result {
-        Ok(response) if response.status().is_success() => true,
+        Ok(response) if response.status().is_success() => {
+            log::debug!("Telemetry: sent {}", event);
+            true
+        }
         Ok(response) => {
             log::warn!("Telemetry: {} wasn't accepted ({})", event, response.status());
             false
