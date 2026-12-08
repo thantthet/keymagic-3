@@ -5,6 +5,7 @@ mod platform;
 mod updater;
 mod auto_update;
 mod catalog;
+mod http_cache;
 mod legacy_keymagic;
 mod app_enumerator;
 

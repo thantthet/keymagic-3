@@ -141,16 +141,10 @@ async fn fetch_update_manifest() -> Result<UpdateManifest> {
         .user_agent(user_agent)
         .build()?;
     
-    let response = client
-        .get(UPDATE_JSON_URL)
-        .send()
-        .await?;
-    
-    if !response.status().is_success() {
-        return Err(anyhow!("Failed to fetch update manifest: {}", response.status()));
-    }
-    
-    let manifest = response.json::<UpdateManifest>().await?;
+    let body = crate::http_cache::get(&client, UPDATE_JSON_URL, "updates")
+        .await
+        .map_err(|e| anyhow!("Failed to fetch update manifest: {e}"))?;
+    let manifest = serde_json::from_slice::<UpdateManifest>(&body)?;
     Ok(manifest)
 }
 

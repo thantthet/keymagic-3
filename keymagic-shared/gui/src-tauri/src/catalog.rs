@@ -98,17 +98,13 @@ fn http_client() -> Result<reqwest::Client, String> {
 }
 
 async fn fetch_catalog() -> Result<Catalog, String> {
-    let response = http_client()?
-        .get(CATALOG_URL)
-        .send()
+    let body = crate::http_cache::get(&http_client()?, CATALOG_URL, "catalog")
         .await
-        .map_err(|e| format!("Couldn't reach the keyboard catalog: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!("The keyboard catalog isn't available ({}).", response.status()));
-    }
-    let catalog: Catalog = response
-        .json()
-        .await
+        .map_err(|e| match e.downcast_ref::<reqwest::Error>() {
+            Some(e) => format!("Couldn't reach the keyboard catalog: {e}"),
+            None => format!("The keyboard catalog isn't available ({e})."),
+        })?;
+    let catalog: Catalog = serde_json::from_slice(&body)
         .map_err(|e| format!("The keyboard catalog couldn't be read: {e}"))?;
     if catalog.format > CATALOG_FORMAT {
         return Err("This keyboard catalog needs a newer version of KeyMagic.".into());
