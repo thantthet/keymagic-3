@@ -4,12 +4,20 @@
 //! The catalog lists each keyboard's download link (pinned to a commit) and
 //! its sha256. A keyboard is only installed if the downloaded file matches
 //! that hash and loads as a valid KM2 file.
+//!
+//! Keyboards installed from the catalog are recorded in `catalog-installs.json`
+//! in the data folder: which catalog keyboard each one came from and the hash
+//! of the file installed. That tells a newer catalog version ("Update") apart
+//! from a copy the person changed or got elsewhere ("Replace"), and still finds
+//! the keyboard when an update renames it. It's a file of its own because the
+//! input methods rewrite the main config and drop fields they don't know.
 
 use crate::commands::AppState;
 use crate::core::KeyboardInfo;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 use tauri::State;
 
@@ -63,7 +71,8 @@ struct Catalog {
 pub struct CatalogEntry {
     #[serde(flatten)]
     pub keyboard: CatalogKeyboard,
-    /// "New", "Installed" or "Update".
+    /// "New", "Installed", "Update" (a newer catalog version of a keyboard
+    /// installed from the catalog) or "Replace" (a different copy is installed).
     pub status: &'static str,
     /// The installed keyboard this entry matches, if any.
     pub installed_id: Option<String>,
@@ -107,32 +116,158 @@ async fn fetch_catalog() -> Result<Catalog, String> {
     Ok(catalog)
 }
 
-/// How a catalog keyboard relates to the installed ones: the same file is
-/// installed, an older or different copy with the same name is installed,
-/// or it's new.
-fn match_installed(keyboard: &CatalogKeyboard, installed: &[KeyboardInfo]) -> (&'static str, Option<String>) {
+/// Where an installed keyboard came from in the catalog.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CatalogSource {
+    catalog_id: String,
+    /// The hash of the file that was installed.
+    sha256: String,
+}
+
+/// Installed keyboard id -> where it came from.
+type Sources = BTreeMap<String, CatalogSource>;
+
+fn sources_path(state: &AppState) -> PathBuf {
+    state.get_platform().get_data_dir().join("catalog-installs.json")
+}
+
+fn load_sources(state: &AppState) -> Sources {
+    std::fs::read(sources_path(state))
+        .ok()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default()
+}
+
+fn save_sources(state: &AppState, sources: &Sources) {
+    let path = sources_path(state);
+    let result = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::write(&path, serde_json::to_vec_pretty(sources).unwrap_or_default()));
+    if let Err(e) = result {
+        log::warn!("Couldn't save {}: {}", path.display(), e);
+    }
+}
+
+/// An installed keyboard as the catalog sees it.
+#[derive(Debug, Clone)]
+struct Installed {
+    id: String,
+    name: String,
+    /// The hash of the file as it is now.
+    hash: String,
+}
+
+/// The installed keyboards, hashing each file again: the config's hash is
+/// from when it was installed, and the file may have changed since.
+fn installed_keyboards(state: &AppState) -> Vec<Installed> {
+    state
+        .get_keyboards()
+        .into_iter()
+        .map(|kb| Installed {
+            hash: state.calculate_file_hash(&kb.path).unwrap_or(kb.hash),
+            id: kb.id,
+            name: kb.name,
+        })
+        .collect()
+}
+
+/// How a catalog keyboard relates to the installed ones:
+/// - "Installed": the same file is installed.
+/// - "Update": it was installed from the catalog, hasn't changed since, and
+///   the catalog now has a different version.
+/// - "Replace": a different copy is installed (by name, or one installed from
+///   the catalog and changed since).
+/// - "New": none of these.
+fn match_installed(
+    keyboard: &CatalogKeyboard,
+    installed: &[Installed],
+    sources: &Sources,
+) -> (&'static str, Option<String>) {
     if let Some(same) = installed.iter().find(|k| k.hash.eq_ignore_ascii_case(&keyboard.sha256)) {
         return ("Installed", Some(same.id.clone()));
     }
+    let linked = installed.iter().find_map(|k| {
+        let source = sources.get(&k.id)?;
+        (source.catalog_id == keyboard.id).then_some((k, source))
+    });
+    if let Some((k, source)) = linked {
+        let unchanged = k.hash.eq_ignore_ascii_case(&source.sha256);
+        return (if unchanged { "Update" } else { "Replace" }, Some(k.id.clone()));
+    }
     if let Some(named) = installed.iter().find(|k| k.name == keyboard.name) {
-        return ("Update", Some(named.id.clone()));
+        return ("Replace", Some(named.id.clone()));
     }
     ("New", None)
+}
+
+/// Match every catalog keyboard against the installed ones. Keyboards that
+/// are exactly a catalog file get linked to it (those installed before this
+/// was recorded, or bundled with the app), and records of removed keyboards
+/// are dropped.
+fn match_catalog(state: &AppState, catalog: Vec<CatalogKeyboard>) -> Vec<CatalogEntry> {
+    let installed = installed_keyboards(state);
+    let mut sources = load_sources(state);
+    let before = sources.clone();
+    sources.retain(|id, _| installed.iter().any(|k| &k.id == id));
+
+    let entries: Vec<CatalogEntry> = catalog
+        .into_iter()
+        .map(|keyboard| {
+            let (status, installed_id) = match_installed(&keyboard, &installed, &sources);
+            CatalogEntry { keyboard, status, installed_id }
+        })
+        .collect();
+    for entry in &entries {
+        if let ("Installed", Some(id)) = (entry.status, &entry.installed_id) {
+            sources.entry(id.clone()).or_insert_with(|| CatalogSource {
+                catalog_id: entry.keyboard.id.clone(),
+                sha256: entry.keyboard.sha256.to_lowercase(),
+            });
+        }
+    }
+    if sources != before {
+        save_sources(state, &sources);
+    }
+    entries
 }
 
 #[tauri::command]
 pub async fn get_keyboard_catalog(state: State<'_, AppState>) -> Result<CatalogView, String> {
     let catalog = fetch_catalog().await?;
-    let installed = state.get_keyboards();
-    let keyboards = catalog
-        .keyboards
-        .into_iter()
-        .map(|keyboard| {
-            let (status, installed_id) = match_installed(&keyboard, &installed);
-            CatalogEntry { keyboard, status, installed_id }
-        })
-        .collect();
+    let keyboards = match_catalog(&state, catalog.keyboards);
     Ok(CatalogView { languages: catalog.languages, keyboards })
+}
+
+/// A newer catalog version of an installed keyboard.
+#[derive(Debug, Serialize)]
+pub struct KeyboardUpdate {
+    /// The catalog keyboard, for install_catalog_keyboard.
+    pub id: String,
+    pub installed_id: String,
+    /// The installed keyboard's name.
+    pub name: String,
+}
+
+/// The installed keyboards that have a newer version in the catalog: those
+/// installed from it and not changed since.
+#[tauri::command]
+pub async fn check_keyboard_updates(state: State<'_, AppState>) -> Result<Vec<KeyboardUpdate>, String> {
+    let catalog = fetch_catalog().await?;
+    let names: BTreeMap<String, String> =
+        state.get_keyboards().into_iter().map(|kb| (kb.id, kb.name)).collect();
+    Ok(match_catalog(&state, catalog.keyboards)
+        .into_iter()
+        .filter(|entry| entry.status == "Update")
+        .filter_map(|entry| {
+            let installed_id = entry.installed_id?;
+            Some(KeyboardUpdate {
+                id: entry.keyboard.id,
+                name: names.get(&installed_id).cloned().unwrap_or(entry.keyboard.name),
+                installed_id,
+            })
+        })
+        .collect())
 }
 
 /// Download a catalog keyboard, check it, and install it. An update replaces
@@ -184,9 +319,10 @@ pub async fn install_catalog_keyboard(
     std::fs::write(&temp_file, &data).map_err(|e| e.to_string())?;
 
     // Both paths load the file first, so a malformed keyboard is refused.
-    let installed = state.get_keyboards();
-    let result = match match_installed(&keyboard, &installed) {
-        ("Update", Some(id)) => state.replace_keyboard_file(&id, &temp_file),
+    let installed = installed_keyboards(&state);
+    let mut sources = load_sources(&state);
+    let result = match match_installed(&keyboard, &installed, &sources) {
+        ("Update" | "Replace", Some(id)) => state.replace_keyboard_file(&id, &temp_file),
         (_, Some(id)) => state
             .get_keyboard(&id)
             .ok_or_else(|| anyhow::anyhow!("Keyboard not found")),
@@ -195,6 +331,13 @@ pub async fn install_catalog_keyboard(
     .map_err(|e| format!("{} couldn't be installed: {e}", keyboard.name));
 
     let _ = std::fs::remove_dir_all(&temp_dir);
+    if let Ok(info) = &result {
+        sources.insert(
+            info.id.clone(),
+            CatalogSource { catalog_id: keyboard.id.clone(), sha256: hash },
+        );
+        save_sources(&state, &sources);
+    }
     result
 }
 
@@ -251,20 +394,36 @@ mod tests {
         }
     }
 
-    fn installed(id: &str, name: &str, hash: &str) -> KeyboardInfo {
-        serde_json::from_value(serde_json::json!({
-            "id": id, "name": name, "filename": format!("{id}.km2"), "path": format!("/tmp/{id}.km2"),
-            "hotkey": null, "hash": hash, "is_active": false, "enabled": true, "icon_data": null
-        }))
-        .unwrap()
+    fn installed(id: &str, name: &str, hash: &str) -> Installed {
+        Installed { id: id.into(), name: name.into(), hash: hash.into() }
+    }
+
+    fn source(catalog_id: &str, sha: &str) -> CatalogSource {
+        CatalogSource { catalog_id: catalog_id.into(), sha256: sha.into() }
     }
 
     #[test]
     fn matches_by_hash_then_name() {
         let have = vec![installed("a", "Alpha", "aaa"), installed("b", "Beta", "bbb")];
-        assert_eq!(match_installed(&keyboard("Alpha", "AAA"), &have), ("Installed", Some("a".into())));
-        assert_eq!(match_installed(&keyboard("Beta", "ccc"), &have), ("Update", Some("b".into())));
-        assert_eq!(match_installed(&keyboard("Gamma", "ddd"), &have), ("New", None));
+        let none = Sources::new();
+        assert_eq!(match_installed(&keyboard("Alpha", "AAA"), &have, &none), ("Installed", Some("a".into())));
+        assert_eq!(match_installed(&keyboard("Beta", "ccc"), &have, &none), ("Replace", Some("b".into())));
+        assert_eq!(match_installed(&keyboard("Gamma", "ddd"), &have, &none), ("New", None));
+    }
+
+    #[test]
+    fn catalog_installs_get_updates() {
+        // Installed from the catalog as "beta"; the catalog has a newer file
+        // and has renamed it.
+        let have = vec![installed("Beta_kb", "Beta", "old")];
+        let sources = Sources::from([("Beta_kb".to_string(), source("beta", "old"))]);
+        let mut renamed = keyboard("Beta Two", "new");
+        renamed.id = "beta".into();
+        assert_eq!(match_installed(&renamed, &have, &sources), ("Update", Some("Beta_kb".into())));
+
+        // Changed since it was installed: offer to replace, not update.
+        let changed = vec![installed("Beta_kb", "Beta", "edited")];
+        assert_eq!(match_installed(&renamed, &changed, &sources), ("Replace", Some("Beta_kb".into())));
     }
 
     #[test]
@@ -277,3 +436,4 @@ mod tests {
         assert_eq!(url_file_name("https://raw.githubusercontent.com/o/r/abc/readme.md"), None);
     }
 }
+

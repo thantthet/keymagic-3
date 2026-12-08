@@ -20,8 +20,10 @@ const errors = new Map(); // id -> message
 
 const ACTION = {
   New: { label: 'Install', cls: 'btn-primary' },
-  // Same name, different file: we can't tell which copy is newer.
-  Update: { label: 'Replace', cls: 'btn-secondary', note: 'You have a different copy of this keyboard. Replacing it keeps your hotkey and settings.' },
+  // Installed from the catalog, unchanged since, and the catalog has a newer file.
+  Update: { label: 'Update', cls: 'btn-primary', note: 'A newer version is available. Updating keeps your hotkey and settings.' },
+  // A different copy is installed: we can't tell which one is newer.
+  Replace: { label: 'Replace', cls: 'btn-secondary', note: 'You have a different copy of this keyboard. Replacing it keeps your hotkey and settings.' },
   Installed: { label: 'Installed', cls: 'btn-secondary', disabled: true },
 };
 
