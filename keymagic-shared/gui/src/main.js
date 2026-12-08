@@ -576,6 +576,52 @@ async function addKeyboardFromFile() {
     }
 }
 
+// Anonymous usage counts. On by default; nothing is sent until the notice has
+// been shown. The notice stays until it's answered.
+const TELEMETRY_ANSWERED = 'telemetryNoticeAnswered';
+
+async function setupTelemetry() {
+  let status;
+  try {
+    status = await invoke('get_telemetry');
+  } catch (error) {
+    console.error('Failed to read the telemetry setting:', error);
+    return;
+  }
+  const toggle = document.getElementById('telemetry-toggle');
+  if (toggle) toggle.checked = status.enabled;
+  const answered = localStorage.getItem(TELEMETRY_ANSWERED) === '1' || (status.notice_shown && !status.enabled);
+  const banner = document.getElementById('telemetry-banner');
+  if (banner) banner.hidden = answered;
+  if (!answered && !status.notice_shown) {
+    invoke('telemetry_notice_shown').catch(console.error);
+  }
+}
+
+window.answerTelemetry = async function(enabled) {
+  localStorage.setItem(TELEMETRY_ANSWERED, '1');
+  document.getElementById('telemetry-banner').hidden = true;
+  const toggle = document.getElementById('telemetry-toggle');
+  if (toggle) toggle.checked = enabled;
+  try {
+    await invoke('set_telemetry_enabled', { enabled });
+  } catch (error) {
+    console.error('Failed to change the telemetry setting:', error);
+  }
+};
+
+window.toggleTelemetry = async function() {
+  const toggle = document.getElementById('telemetry-toggle');
+  localStorage.setItem(TELEMETRY_ANSWERED, '1');
+  document.getElementById('telemetry-banner').hidden = true;
+  try {
+    await invoke('set_telemetry_enabled', { enabled: toggle.checked });
+  } catch (error) {
+    console.error('Failed to change the telemetry setting:', error);
+    toggle.checked = !toggle.checked;
+  }
+};
+
 // Keyboard updates: keyboards installed from the online collection that have
 // a newer version there. Checked quietly when the app opens; a failed check
 // (no internet) shows nothing.
@@ -2236,6 +2282,7 @@ async function init() {
 
   // Look for newer versions of keyboards from the online collection
   checkKeyboardUpdates();
+  setupTelemetry();
   
   // Listen for keyboard import events
   const { listen } = window.__TAURI__.event;

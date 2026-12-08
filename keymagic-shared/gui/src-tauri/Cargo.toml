@@ -31,6 +31,8 @@ anyhow = "1.0"
 dirs = "5.0"
 toml = "0.8"
 sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+os_info = { version = "3", default-features = false }
 base64 = "0.22"
 regex = "1.10"
 futures = "0.3"

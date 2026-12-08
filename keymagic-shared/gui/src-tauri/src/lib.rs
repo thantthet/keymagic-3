@@ -6,6 +6,7 @@ mod updater;
 mod auto_update;
 mod catalog;
 mod http_cache;
+mod telemetry;
 mod legacy_keymagic;
 mod app_enumerator;
 
@@ -47,6 +48,7 @@ pub fn run() {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     auto_update::check_if_due(&app).await;
+                    telemetry::send_daily_if_due(&app).await;
                 });
             } else {
                 show_main_window(app);
@@ -179,6 +181,9 @@ pub fn run() {
             catalog::get_keyboard_catalog,
             catalog::install_catalog_keyboard,
             catalog::check_keyboard_updates,
+            telemetry::get_telemetry,
+            telemetry::set_telemetry_enabled,
+            telemetry::telemetry_notice_shown,
             commands::compile_kms_preview,
             commands::file_modified_ms,
             commands::install_kms,

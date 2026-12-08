@@ -149,6 +149,7 @@ pub fn start(app: &AppHandle, background: bool) {
         }
         loop {
             check_if_due(&app).await;
+            crate::telemetry::send_daily_if_due(&app).await;
             if background && app.webview_windows().is_empty() {
                 app.exit(0);
                 return;
