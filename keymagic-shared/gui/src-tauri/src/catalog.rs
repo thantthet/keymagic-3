@@ -145,6 +145,27 @@ fn save_sources(state: &AppState, sources: &Sources) {
     }
 }
 
+/// Installed keyboard id -> the catalog keyboard it came from.
+pub fn installed_catalog_ids(state: &AppState) -> BTreeMap<String, String> {
+    load_sources(state).into_iter().map(|(id, source)| (id, source.catalog_id)).collect()
+}
+
+/// Link installed keyboards that are exactly a catalog file, so the daily
+/// telemetry ping can name them. Errors (no internet) are ignored.
+pub async fn refresh_links(state: &AppState) {
+    if let Ok(catalog) = fetch_catalog().await {
+        match_catalog(state, catalog.keyboards);
+    }
+}
+
+/// Report a catalog install, or why one failed.
+async fn track_install(state: &AppState, keyboard_id: &str, outcome: &str) {
+    let mut props = serde_json::Map::new();
+    props.insert("keyboard".into(), serde_json::json!(keyboard_id));
+    props.insert("outcome".into(), serde_json::json!(outcome));
+    crate::telemetry::track(state, "catalog_install", props).await;
+}
+
 /// An installed keyboard as the catalog sees it.
 #[derive(Debug, Clone)]
 struct Installed {
@@ -273,68 +294,90 @@ pub async fn install_catalog_keyboard(
     state: State<'_, AppState>,
     keyboard_id: String,
 ) -> Result<KeyboardInfo, String> {
+    let (result, outcome) = install(&state, &keyboard_id).await;
+    track_install(&state, &keyboard_id, outcome).await;
+    result
+}
+
+/// Install a catalog keyboard. The outcome says what happened, for telemetry:
+/// "new", "update", "replace" or "reinstall", or where it failed.
+async fn install(state: &AppState, keyboard_id: &str) -> (Result<KeyboardInfo, String>, &'static str) {
+    match install_steps(state, keyboard_id).await {
+        Ok((info, outcome)) => (Ok(info), outcome),
+        Err((e, stage)) => (Err(e), stage),
+    }
+}
+
+async fn install_steps(
+    state: &AppState,
+    keyboard_id: &str,
+) -> Result<(KeyboardInfo, &'static str), (String, &'static str)> {
     // Look the keyboard up again rather than trusting a URL from the page.
-    let catalog = fetch_catalog().await?;
+    let catalog = fetch_catalog().await.map_err(|e| (e, "failed_catalog"))?;
     let keyboard = catalog
         .keyboards
         .into_iter()
         .find(|k| k.id == keyboard_id)
-        .ok_or_else(|| "That keyboard is no longer in the catalog.".to_string())?;
+        .ok_or_else(|| ("That keyboard is no longer in the catalog.".to_string(), "failed_missing"))?;
 
-    let url = reqwest::Url::parse(&keyboard.url).map_err(|e| e.to_string())?;
+    let url = reqwest::Url::parse(&keyboard.url).map_err(|e| (e.to_string(), "failed_url"))?;
     if url.scheme() != "https" || url.host_str() != Some(ALLOWED_HOST) {
-        return Err("The catalog lists an unexpected download address.".into());
+        return Err(("The catalog lists an unexpected download address.".into(), "failed_url"));
     }
     if keyboard.size > MAX_KEYBOARD_BYTES {
-        return Err("This keyboard file is too large.".into());
+        return Err(("This keyboard file is too large.".into(), "failed_size"));
     }
 
-    let response = http_client()?
+    let download = |e: String| (e, "failed_download");
+    let response = http_client()
+        .map_err(download)?
         .get(url)
         .send()
         .await
-        .map_err(|e| format!("Couldn't download {}: {e}", keyboard.name))?;
+        .map_err(|e| download(format!("Couldn't download {}: {e}", keyboard.name)))?;
     if !response.status().is_success() {
-        return Err(format!("Couldn't download {} ({}).", keyboard.name, response.status()));
+        return Err(download(format!("Couldn't download {} ({}).", keyboard.name, response.status())));
     }
-    let data = response.bytes().await.map_err(|e| e.to_string())?;
+    let data = response.bytes().await.map_err(|e| download(e.to_string()))?;
     if data.len() as u64 != keyboard.size {
-        return Err(format!("{} didn't download completely. Try again.", keyboard.name));
+        return Err(download(format!("{} didn't download completely. Try again.", keyboard.name)));
     }
     let hash = format!("{:x}", Sha256::digest(&data));
     if !hash.eq_ignore_ascii_case(&keyboard.sha256) {
-        return Err(format!("{} didn't match the catalog's checksum, so it wasn't installed.", keyboard.name));
+        return Err((
+            format!("{} didn't match the catalog's checksum, so it wasn't installed.", keyboard.name),
+            "failed_checksum",
+        ));
     }
 
     // Save it under the catalog's file name, so the installed copy is named
     // after the keyboard, then install it from there.
+    let save_error = |e: std::io::Error| (e.to_string(), "failed_save");
     let file_name = url_file_name(&keyboard.url).unwrap_or_else(|| format!("{}.km2", keyboard.id));
     let temp_dir = std::env::temp_dir().join(format!("keymagic-catalog-{}", std::process::id()));
-    std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&temp_dir).map_err(save_error)?;
     let temp_file = temp_dir.join(&file_name);
-    std::fs::write(&temp_file, &data).map_err(|e| e.to_string())?;
+    std::fs::write(&temp_file, &data).map_err(save_error)?;
 
     // Both paths load the file first, so a malformed keyboard is refused.
-    let installed = installed_keyboards(&state);
-    let mut sources = load_sources(&state);
-    let result = match match_installed(&keyboard, &installed, &sources) {
-        ("Update" | "Replace", Some(id)) => state.replace_keyboard_file(&id, &temp_file),
-        (_, Some(id)) => state
-            .get_keyboard(&id)
-            .ok_or_else(|| anyhow::anyhow!("Keyboard not found")),
-        _ => state.import_keyboard(&temp_file),
-    }
-    .map_err(|e| format!("{} couldn't be installed: {e}", keyboard.name));
-
+    let installed = installed_keyboards(state);
+    let mut sources = load_sources(state);
+    let (status, matched) = match_installed(&keyboard, &installed, &sources);
+    let (result, outcome) = match (status, matched) {
+        ("Update", Some(id)) => (state.replace_keyboard_file(&id, &temp_file), "update"),
+        ("Replace", Some(id)) => (state.replace_keyboard_file(&id, &temp_file), "replace"),
+        (_, Some(id)) => (
+            state.get_keyboard(&id).ok_or_else(|| anyhow::anyhow!("Keyboard not found")),
+            "reinstall",
+        ),
+        _ => (state.import_keyboard(&temp_file), "new"),
+    };
     let _ = std::fs::remove_dir_all(&temp_dir);
-    if let Ok(info) = &result {
-        sources.insert(
-            info.id.clone(),
-            CatalogSource { catalog_id: keyboard.id.clone(), sha256: hash },
-        );
-        save_sources(&state, &sources);
-    }
-    result
+    let info = result.map_err(|e| (format!("{} couldn't be installed: {e}", keyboard.name), "failed_load"))?;
+
+    sources.insert(info.id.clone(), CatalogSource { catalog_id: keyboard.id.clone(), sha256: hash });
+    save_sources(state, &sources);
+    Ok((info, outcome))
 }
 
 /// The decoded last path segment of a download URL, if it names a .km2 file.
