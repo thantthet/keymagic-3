@@ -177,6 +177,7 @@ pub fn run() {
             commands::lookup_apps,
             catalog::get_keyboard_catalog,
             catalog::install_catalog_keyboard,
+            catalog::check_keyboard_updates,
             commands::compile_kms_preview,
             commands::file_modified_ms,
             commands::install_kms,

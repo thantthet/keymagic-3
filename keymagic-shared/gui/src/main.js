@@ -576,6 +576,75 @@ async function addKeyboardFromFile() {
     }
 }
 
+// Keyboard updates: keyboards installed from the online collection that have
+// a newer version there. Checked quietly when the app opens; a failed check
+// (no internet) shows nothing.
+let keyboardUpdates = [];
+let keyboardUpdatesDismissed = false;
+let keyboardUpdatesBusy = false;
+
+async function checkKeyboardUpdates() {
+  try {
+    keyboardUpdates = await invoke('check_keyboard_updates');
+  } catch (error) {
+    console.warn('Keyboard update check failed:', error);
+    keyboardUpdates = [];
+  }
+  renderKeyboardUpdates();
+}
+
+function renderKeyboardUpdates() {
+  const banner = document.getElementById('updates-banner');
+  if (!banner) return;
+  const count = keyboardUpdates.length;
+  banner.hidden = count === 0 || keyboardUpdatesDismissed;
+  if (banner.hidden) return;
+  const names = keyboardUpdates.map(u => u.name);
+  document.getElementById('updates-banner-title').textContent =
+    count === 1 ? 'Keyboard update available' : `${count} keyboard updates available`;
+  document.getElementById('updates-banner-text').textContent =
+    (count === 1 ? `A newer version of ${names[0]} is available.`
+      : count === 2 ? `Newer versions of ${names[0]} and ${names[1]} are available.`
+      : `Newer versions of ${names[0]}, ${names[1]} and ${count - 2} more are available.`) +
+    ' Updating keeps your hotkeys and settings.';
+  const button = document.getElementById('updates-banner-btn');
+  button.disabled = keyboardUpdatesBusy;
+  button.innerHTML = keyboardUpdatesBusy
+    ? '<span class="spinner" aria-hidden="true"></span>Updating…'
+    : (count === 1 ? 'Update' : 'Update All');
+}
+
+window.updateCatalogKeyboards = async function() {
+  if (keyboardUpdatesBusy) return;
+  keyboardUpdatesBusy = true;
+  renderKeyboardUpdates();
+  const failed = [];
+  for (const update of keyboardUpdates) {
+    try {
+      await invoke('install_catalog_keyboard', { keyboardId: update.id });
+    } catch (error) {
+      console.error(`Failed to update ${update.name}:`, error);
+      failed.push(`${update.name}: ${error}`);
+    }
+  }
+  const updated = keyboardUpdates.length - failed.length;
+  keyboardUpdatesBusy = false;
+  await loadKeyboards();
+  await updateTrayMenu();
+  await checkKeyboardUpdates();
+  if (failed.length) {
+    showError(failed.join('\n'));
+  } else if (updated) {
+    showSuccess(updated === 1 ? 'Keyboard updated' : `${updated} keyboards updated`);
+  }
+};
+
+// Hidden until the app opens again.
+window.dismissKeyboardUpdates = function() {
+  keyboardUpdatesDismissed = true;
+  renderKeyboardUpdates();
+};
+
 // The Browse Keyboards window: the online keyboard collection.
 async function openKeyboardBrowser() {
   try {
@@ -2164,6 +2233,9 @@ async function init() {
   
   // Initialize converter
   initializeConverter();
+
+  // Look for newer versions of keyboards from the online collection
+  checkKeyboardUpdates();
   
   // Listen for keyboard import events
   const { listen } = window.__TAURI__.event;
@@ -2171,6 +2243,7 @@ async function init() {
     console.log('Keyboards imported event received:', event);
     await loadKeyboards();
     await updateTrayMenu();
+    if (keyboardUpdates.length) checkKeyboardUpdates();
   });
 
   // Browse Keyboards asks for the file picker as it closes. Wait until it's
