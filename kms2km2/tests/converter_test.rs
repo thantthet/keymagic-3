@@ -203,6 +203,31 @@ fn test_options_parsing() {
     let _ = fs::remove_file(input_path);
 }
 
+/// The original KeyMagic compiler also accepted EAT_KEYS and POSITIONAL_LAYOUT,
+/// and most published .kms files use EAT_KEYS.
+#[test]
+fn test_legacy_option_aliases() {
+    let kms_content = r#"
+/*
+@NAME = "Alias Test"
+@EAT_KEYS = "TRUE"
+@POSITIONAL_LAYOUT = "TRUE"
+*/
+
+"ka" => "က"
+"#;
+
+    let input_path = Path::new("target/option_alias_test.kms");
+    fs::write(input_path, kms_content).expect("Failed to write test KMS");
+
+    let km2 = compile_kms_file(input_path).expect("Failed to compile KMS");
+
+    assert_eq!(km2.header.layout_options.eat, 1);
+    assert_eq!(km2.header.layout_options.pos_based, 1);
+
+    let _ = fs::remove_file(input_path);
+}
+
 #[test]
 fn test_unicode_handling() {
     let kms_content = r#"

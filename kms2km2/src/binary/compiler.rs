@@ -320,10 +320,18 @@ impl Compiler {
         if let Some(v) = ast_options.get("SMART_BACKSPACE") {
             options.auto_bksp = if v.to_uppercase() == "TRUE" { 1 } else { 0 };
         }
-        if let Some(v) = ast_options.get("EAT_ALL_UNUSED_KEYS") {
+        // EAT_KEYS and POSITIONAL_LAYOUT are aliases the original KeyMagic compiler accepted;
+        // most published .kms files use EAT_KEYS.
+        if let Some(v) = ast_options
+            .get("EAT_ALL_UNUSED_KEYS")
+            .or_else(|| ast_options.get("EAT_KEYS"))
+        {
             options.eat = if v.to_uppercase() == "TRUE" { 1 } else { 0 };
         }
-        if let Some(v) = ast_options.get("US_LAYOUT_BASED") {
+        if let Some(v) = ast_options
+            .get("US_LAYOUT_BASED")
+            .or_else(|| ast_options.get("POSITIONAL_LAYOUT"))
+        {
             options.pos_based = if v.to_uppercase() == "TRUE" { 1 } else { 0 };
         }
         if let Some(v) = ast_options.get("TREAT_CTRL_ALT_AS_RALT") {
