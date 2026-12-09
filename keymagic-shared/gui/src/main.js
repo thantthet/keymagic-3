@@ -841,9 +841,30 @@ async function updateTypingAccess() {
   if (banner) banner.hidden = allowed || !imkInstalled;
   const bannerButton = document.getElementById('access-banner-btn');
   if (bannerButton) bannerButton.textContent = button.textContent;
+  updateSecureInput();
   if (!typingAccessTimer) {
     typingAccessTimer = setInterval(updateTypingAccess, 2000);
   }
+}
+
+// macOS: while an app has Secure Keyboard Entry on (usually for a password field), macOS
+// greys out every input method that isn't Apple's, KeyMagic included, in all apps. Say which
+// app, so people don't reinstall KeyMagic over it. Checked with the Accessibility status.
+async function updateSecureInput() {
+  const banner = document.getElementById('secure-input-banner');
+  if (!banner || !platformInfo || platformInfo.os !== 'macos') return;
+  let holder = null;
+  try {
+    holder = await invoke('secure_input_holder');
+  } catch (error) {
+    console.error('Failed to check for secure input:', error);
+  }
+  banner.hidden = !holder || !imkInstalled;
+  if (!holder) return;
+  document.getElementById('secure-input-title').textContent = `${holder.name} is blocking KeyMagic`;
+  document.getElementById('secure-input-text').textContent =
+    `${holder.name} has Secure Keyboard Entry on, usually for a password field, so macOS greys out ` +
+    `KeyMagic in every app. Leave the password field, or quit ${holder.name}.`;
 }
 
 // The first click asks the input method to show macOS's request (it adds KeyMagic3-Server to
