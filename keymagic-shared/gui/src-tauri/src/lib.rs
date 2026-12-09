@@ -208,6 +208,8 @@ pub fn run() {
             imk_installer::input_method_has_accessibility,
             #[cfg(target_os = "macos")]
             imk_installer::open_accessibility_settings,
+            #[cfg(target_os = "macos")]
+            imk_installer::secure_input_holder,
             commands::get_cycle_hotkeys,
             commands::set_cycle_hotkey,
             commands::get_show_switch_notice,

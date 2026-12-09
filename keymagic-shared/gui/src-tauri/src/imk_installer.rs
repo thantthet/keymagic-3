@@ -165,6 +165,105 @@ pub fn input_method_has_accessibility() -> bool {
         .unwrap_or(false)
 }
 
+extern "C" {
+    #[link_name = "getuid"]
+    fn libc_getuid() -> u32;
+}
+
+/// An app that has turned on Secure Keyboard Entry (secure event input), usually for a
+/// password field. While any app has it on, macOS greys out every input method that isn't
+/// Apple's, KeyMagic included, in all apps.
+#[derive(Debug, Serialize)]
+pub struct SecureInputHolder {
+    pub pid: i32,
+    pub name: String,
+}
+
+#[link(name = "IOKit", kind = "framework")]
+extern "C" {
+    fn IORegistryGetRootEntry(main_port: u32) -> u32;
+    fn IORegistryEntryCreateCFProperty(entry: u32, key: cocoa::base::id, allocator: *const std::ffi::c_void, options: u32) -> cocoa::base::id;
+    fn IOObjectRelease(object: u32) -> i32;
+}
+
+/// The app holding secure input, if any. The window server records it for each console user
+/// in the I/O Registry (IOConsoleUsers, kCGSSessionSecureInputPID; `ioreg -l` shows it).
+/// That record names the app that blocks input methods: the same key read from
+/// CGSessionCopyCurrentDictionary named a different, wrong app in testing.
+/// The login window holds it while the screen is locked; that's not worth reporting.
+#[tauri::command]
+pub fn secure_input_holder() -> Option<SecureInputHolder> {
+    use cocoa::base::{id, nil};
+    use cocoa::foundation::{NSAutoreleasePool, NSString};
+    use objc::{class, msg_send, sel, sel_impl};
+
+    unsafe {
+        let pool = NSAutoreleasePool::new(nil);
+        let result = (|| {
+            // A CFArray of CFDictionary, toll-free bridged to NSArray of NSDictionary
+            let root = IORegistryGetRootEntry(0);
+            if root == 0 {
+                return None;
+            }
+            let users_key = NSString::alloc(nil).init_str("IOConsoleUsers").autorelease();
+            let users: id = IORegistryEntryCreateCFProperty(root, users_key, std::ptr::null(), 0);
+            IOObjectRelease(root);
+            if users == nil {
+                return None;
+            }
+            let uid_key = NSString::alloc(nil).init_str("kCGSSessionUserIDKey").autorelease();
+            let pid_key = NSString::alloc(nil).init_str("kCGSSessionSecureInputPID").autorelease();
+            let my_uid = libc_getuid();
+            let count: usize = msg_send![users, count];
+            let mut pid: i32 = 0;
+            for i in 0..count {
+                let user: id = msg_send![users, objectAtIndex: i];
+                let uid: id = msg_send![user, objectForKey: uid_key];
+                if uid == nil {
+                    continue;
+                }
+                let uid: u32 = msg_send![uid, unsignedIntValue];
+                if uid != my_uid {
+                    continue;
+                }
+                let number: id = msg_send![user, objectForKey: pid_key];
+                if number != nil {
+                    pid = msg_send![number, intValue];
+                }
+                break;
+            }
+            let _: () = msg_send![users, release];
+            if pid <= 0 || pid == std::process::id() as i32 {
+                return None;
+            }
+
+            let app: id = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+            let mut name = String::new();
+            let mut bundle = String::new();
+            if app != nil {
+                let localized: id = msg_send![app, localizedName];
+                if localized != nil {
+                    name = std::ffi::CStr::from_ptr(localized.UTF8String()).to_string_lossy().into_owned();
+                }
+                let identifier: id = msg_send![app, bundleIdentifier];
+                if identifier != nil {
+                    bundle = std::ffi::CStr::from_ptr(identifier.UTF8String()).to_string_lossy().into_owned();
+                }
+            }
+            if bundle == "com.apple.loginwindow" || name == "loginwindow" {
+                return None;
+            }
+            if name.is_empty() {
+                // Not an app (a command-line tool, or a process that has quit)
+                name = format!("Process {}", pid);
+            }
+            Some(SecureInputHolder { pid, name })
+        })();
+        pool.drain();
+        result
+    }
+}
+
 /// Open System Settings at Privacy & Security > Accessibility
 #[tauri::command]
 pub fn open_accessibility_settings() -> Result<(), String> {
@@ -375,4 +474,14 @@ pub async fn uninstall_imk_bundle() -> Result<InstallResult, String> {
         requires_logout: true,
         already_enabled: false,
     })
+}
+#[cfg(test)]
+mod secure_input_tests {
+    /// Manual check: run with another process holding secure input, e.g. a helper that calls
+    /// EnableSecureEventInput(). `cargo test -p keymagic-gui secure_input -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn reports_the_holder() {
+        println!("holder: {:?}", super::secure_input_holder());
+    }
 }
