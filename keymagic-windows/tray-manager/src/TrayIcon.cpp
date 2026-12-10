@@ -23,6 +23,7 @@ TrayIcon::TrayIcon()
     , m_hIcon(nullptr)
     , m_hDefaultIcon(nullptr)
     , m_visible(false)
+    , m_wantVisible(false)
     , m_isMenuShowing(false) {
     ZeroMemory(&m_nid, sizeof(m_nid));
 }
@@ -76,6 +77,7 @@ bool TrayIcon::Initialize(HWND hWnd) {
 }
 
 void TrayIcon::Show() {
+    m_wantVisible = true;
     if (!m_visible) {
         m_visible = UpdateNotificationIcon(NIM_ADD);
         if (m_visible) {
@@ -88,7 +90,19 @@ void TrayIcon::Show() {
     }
 }
 
+void TrayIcon::Restore() {
+    // The new taskbar has no icon for us, so add it from scratch if it should be showing.
+    // Go by m_wantVisible, not m_visible: an add can fail while the taskbar is still
+    // starting, and Explorer may send TaskbarCreated more than once.
+    if (m_wantVisible) {
+        UpdateNotificationIcon(NIM_DELETE);
+        m_visible = false;
+        Show();
+    }
+}
+
 void TrayIcon::Hide() {
+    m_wantVisible = false;
     if (m_visible) {
         UpdateNotificationIcon(NIM_DELETE);
         m_visible = false;

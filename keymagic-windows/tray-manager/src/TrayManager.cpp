@@ -63,6 +63,16 @@ LRESULT CALLBACK TrayManager::WindowProc(HWND hWnd, UINT message, WPARAM wParam,
 }
 
 LRESULT TrayManager::HandleMessage(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    // Explorer broadcasts this after it (re)starts; every tray icon must be added again
+    static const UINT s_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    if (message == s_taskbarCreated && s_taskbarCreated != 0) {
+        OutputDebugStringW(L"TrayManager: Taskbar recreated, restoring tray icon\n");
+        if (m_trayIcon) {
+            m_trayIcon->Restore();
+        }
+        return 0;
+    }
+
     switch (message) {
         case WM_CREATE:
             return 0;
@@ -263,19 +273,25 @@ bool TrayManager::CreateMessageWindow() {
         }
     }
     
-    // Create message-only window
+    // Create a hidden top-level window. Not a message-only (HWND_MESSAGE) window:
+    // those never get broadcasts, and we need Explorer's TaskbarCreated broadcast.
     m_hWnd = CreateWindowExW(
-        0,
+        WS_EX_TOOLWINDOW,
         KEYMAGIC_TRAY_CLASS,
         L"KeyMagic Tray Manager",
-        0,
+        WS_POPUP,
         0, 0, 0, 0,
-        HWND_MESSAGE,
+        nullptr,
         nullptr,
         GetModuleHandle(nullptr),
         nullptr
     );
-    
+
+    if (m_hWnd) {
+        // Let TaskbarCreated through even if we run at a higher integrity level than Explorer
+        ChangeWindowMessageFilterEx(m_hWnd, RegisterWindowMessageW(L"TaskbarCreated"), MSGFLT_ALLOW, nullptr);
+    }
+
     return m_hWnd != nullptr;
 }
 

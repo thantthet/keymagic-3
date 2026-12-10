@@ -21,7 +21,10 @@ public:
     // Show/hide tray icon
     void Show();
     void Hide();
-    
+
+    // Add the icon again after Explorer restarts and drops every tray icon
+    void Restore();
+
     // Update icon
     void SetIcon(HICON hIcon);
     
@@ -59,7 +62,8 @@ private:
     HICON m_hIcon;
     HICON m_hDefaultIcon;
     NOTIFYICONDATAW m_nid;
-    bool m_visible;
+    bool m_visible;      // icon is currently in the tray
+    bool m_wantVisible;  // icon should be in the tray (last call was Show)
     MenuCallback m_menuCallback;
     
     // Keyboard preview window
