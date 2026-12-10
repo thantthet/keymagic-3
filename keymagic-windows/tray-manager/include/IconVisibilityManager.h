@@ -37,6 +37,9 @@ private:
     // Helper function for ROT-13 encoding
     std::wstring Rot13Encode(const std::wstring& input);
     
+    // Expand 8.3 short names to the long path, so short and long forms compare equal
+    std::wstring NormalizePath(const std::wstring& path);
+
     // Resolve KNOWNFOLDERID paths to actual paths
     std::wstring ResolveKnownFolderPath(const std::wstring& path);
     

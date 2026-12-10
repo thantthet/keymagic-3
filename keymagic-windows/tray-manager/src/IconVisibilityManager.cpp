@@ -13,7 +13,23 @@ void IconVisibilityManager::EnsureIconVisible() {
     }
     
     // Use the appropriate method based on Windows version
-    PromoteIcon(exePath);
+    PromoteIcon(NormalizePath(exePath));
+}
+
+std::wstring IconVisibilityManager::NormalizePath(const std::wstring& path) {
+    // Expand 8.3 short names (C:\PROGRA~1\...) so the path matches the long form Explorer saves.
+    // GetLongPathNameW needs the file to exist; on failure keep the path as given.
+    DWORD len = GetLongPathNameW(path.c_str(), nullptr, 0);
+    if (len == 0) {
+        return path;
+    }
+    std::wstring longPath(len, L'\0');
+    len = GetLongPathNameW(path.c_str(), &longPath[0], len);
+    if (len == 0 || len >= longPath.size()) {
+        return path;
+    }
+    longPath.resize(len);
+    return longPath;
 }
 
 void IconVisibilityManager::PromoteIcon(const std::wstring& exePath) {
@@ -72,7 +88,7 @@ IconVisibilityManager::PromotionResult IconVisibilityManager::PromoteIconWindows
             if (RegQueryValueExW(hGuidKey, L"ExecutablePath", nullptr, &valueType, 
                                reinterpret_cast<LPBYTE>(executablePath), &pathSize) == ERROR_SUCCESS) {
                 // Resolve the path if it contains a KNOWNFOLDERID
-                std::wstring regPath = ResolveKnownFolderPath(executablePath);
+                std::wstring regPath = NormalizePath(ResolveKnownFolderPath(executablePath));
                 
                 // Debug output
                 if (regPath != executablePath) {
@@ -191,7 +207,7 @@ IconVisibilityManager::PromotionResult IconVisibilityManager::UpdateIconStreamsV
         std::wstring decodedPath = Rot13Encode(recordPath); // ROT-13 is self-inverse
         
         // Resolve any known folder paths
-        std::wstring resolvedPath = ResolveKnownFolderPath(decodedPath);
+        std::wstring resolvedPath = NormalizePath(ResolveKnownFolderPath(decodedPath));
         
         // Re-encode the resolved path for comparison
         std::wstring encodedResolvedPath = Rot13Encode(resolvedPath);
