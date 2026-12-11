@@ -1,154 +1,107 @@
-# KeyMagic3 macOS Input Method
+# KeyMagic 3 macOS Input Method
 
-This is the macOS implementation of KeyMagic3 using the Input Method Kit (IMK) framework.
+This is the macOS implementation of KeyMagic 3 using the Input Method Kit (IMK) framework.
 
-**Note**: This is a standalone macOS project that is not part of the Rust cargo workspace. It uses Swift to integrate with macOS IMK and directly links against the keymagic-core static library.
+**Note**: This is a standalone macOS project that is not part of the Rust cargo workspace. It uses Swift to integrate with macOS IMK and links against the keymagic-core static library.
+
+## Overview
+
+KeyMagic on macOS is two app bundles:
+
+| Bundle | Location | Role |
+|--------|----------|------|
+| `KeyMagic3.app` | `/Applications` | Configuration Manager (the shared Tauri GUI in [`keymagic-shared/gui`](../keymagic-shared/gui)) |
+| `KeyMagic3-Server.app` | `~/Library/Input Methods` | The input method (this directory) |
+
+The DMG ships only `KeyMagic3.app`. The input method is bundled inside it (`Contents/Resources/KeyMagic3-Server.app`), and the Configuration Manager installs it into `~/Library/Input Methods`.
+
+Both read the same files:
+- Configuration: `~/Library/Preferences/net.keymagic/config.plist`
+- Keyboards: `~/Library/Application Support/KeyMagic/Keyboards/`
 
 ## Architecture
 
-The implementation consists of:
+```
+keymagic-macos/
+├── Makefile                     # Builds core, input method and GUI
+├── Info.plist                   # Input method bundle metadata
+├── assets/                      # DMG background
+├── scripts/
+│   ├── package-macos-dmg.sh     # Builds the DMG
+│   ├── sign-bundle.sh           # Signs the bundles
+│   └── list-certificates.sh
+└── src/swift/
+    ├── main.swift               # Entry point, IMK server
+    ├── KMInputController.swift  # Key handling, composition and direct mode
+    ├── KMConfiguration.swift    # Reads the shared config, watches for changes
+    ├── KMKeyboardSwitcher.swift # Keyboard list shown while a switch hotkey is held
+    ├── MacHotkey.swift          # Hotkey parsing and matching
+    ├── KeycodeMapping.swift     # macOS keycode to VirtualKey mapping
+    ├── KMUpdateCheck.swift      # Starts the Configuration Manager daily to check for updates
+    └── KeyMagic-Bridging-Header.h
+```
 
-1. **Swift IMK Components** (`src/swift/`) - Direct integration with keymagic-core
-   - `KMInputController.swift` - Main IMK input controller
-   - `KeycodeMapping.swift` - macOS virtual keycode to VirtualKey conversion
-   - `main.swift` - Application entry point
-2. **App Bundle** - Standard macOS input method application bundle
+Swift calls keymagic-core's FFI functions directly through the bridging header. There is no intermediate C layer.
 
-The macOS implementation directly links against keymagic-core's static library:
-- Swift calls keymagic-core FFI functions directly via bridging header
-- Key mapping is handled in Swift
-- No intermediate C bridge needed
-- Simpler architecture with fewer layers
+### Input Modes
+
+- **Direct mode** (default): The text goes straight into the field. It is typed with key presses (backspaces, then Unicode key events), which needs Accessibility permission. In Safari the text after the backspaces is inserted by the input method instead, because Safari pages can receive Unicode key presses before the backspaces. Fields that delete more than one character per backspace (such as Slate editors) get input-method edits.
+- **Composition mode**: The composing text is shown as underlined marked text. Used for the apps listed in the configuration's `composition_mode` hosts, and everywhere while Accessibility isn't allowed.
+
+The Configuration Manager asks for Accessibility only when you click **Allow…**; the input method never prompts while you type.
+
+### Key Processing Flow
+
+1. IMK sends key events to `KMInputController.handle(_:client:)`
+2. Swift converts the macOS keycode to a VirtualKey and calls `keymagic_engine_process_key()`
+3. The engine returns the composing text and the edit to make
+4. Swift applies it as marked text (composition mode) or edits the field (direct mode)
 
 ## Building
 
 ### Prerequisites
 
 - Xcode Command Line Tools
-- Rust toolchain
-- Swift compiler
+- Rust toolchain with the `aarch64-apple-darwin` and `x86_64-apple-darwin` targets
+- Tauri CLI (`cargo install tauri-cli`)
 
 ### Build Commands
 
 ```bash
-# Build everything
-make all
-
-# Build only the core Rust library
-make build-core
-
-# Build only the Swift app bundle
-make build-swift
-
-# Clean build artifacts
+make all                       # Core, input method and GUI (release, universal)
+BUILD_CONFIG=debug make all    # Debug build
+make build-core                # Only the Rust core library
+make build-swift               # Only the input method bundle
+make build-gui                 # Only the Configuration Manager
 make clean
+make help
 ```
 
-## Installation
-
-### Automated Installation
+### Packaging
 
 ```bash
-# Install to ~/Library/Input Methods
-./install.sh
-
-# Or using make
-make install
+./scripts/package-macos-dmg.sh
 ```
 
-### Manual Installation
-
-1. Build the project: `make all`
-2. Copy the app bundle: `cp -R build/KeyMagic3.app ~/Library/Input\ Methods/`
-3. Register with the system: `/System/Library/Frameworks/Carbon.framework/Versions/A/Support/TISRegisterInputSource ~/Library/Input\ Methods/KeyMagic3.app`
-4. Log out and log back in
-5. Add KeyMagic3 in System Preferences > Keyboard > Input Sources
-
-## Uninstallation
+## Installation for Development
 
 ```bash
-# Automated uninstall
-./uninstall.sh
-
-# Or using make
+make install        # Input method to ~/Library/Input Methods, GUI to /Applications
+make install-imk    # Input method only
 make uninstall
 ```
 
-## Development
-
-For development, use:
+The Makefile doesn't sign the bundle, and an unsigned replaced input method fails to launch. After installing, sign it and restart the running input method:
 
 ```bash
-make dev  # Build and install in one step
+codesign --force --deep --sign - ~/Library/Input\ Methods/KeyMagic3-Server.app
+pkill -f 'Input Methods/KeyMagic3-Server.app'
 ```
 
-## Features Implemented
+An ad-hoc signature changes with every build, so macOS forgets the Accessibility permission each time. Sign with an Apple Development certificate instead to keep it.
 
-- ✅ FFI bridge to keymagic-core
-- ✅ Key event handling and processing
-- ✅ Composition/marked text management
-- ✅ macOS virtual keycode to VirtualKey mapping
-- ✅ Basic IMK integration
-- ✅ Installation/uninstallation scripts
+On a first install, log out and back in, then add KeyMagic in System Settings > Keyboard > Input Sources.
 
-## TODO
+## Debugging
 
-- [ ] Keyboard configuration management
-- [ ] Preferences window
-- [ ] Keyboard switching UI
-- [ ] Icon and resources
-- [ ] Code signing and notarization
-- [ ] Distribution package (.dmg)
-
-## Project Structure
-
-```
-keymagic-macos/
-├── Makefile              # Build system
-├── Info.plist            # IMK bundle metadata
-├── README.md             # This file
-├── install.sh            # Installation script
-├── uninstall.sh          # Uninstallation script
-├── .gitignore            # Git ignore file
-├── build/                # Build output
-│   └── KeyMagic3.app/     # IMK app bundle
-└── src/
-    └── swift/            # Swift IMK implementation
-        ├── KeyMagic-Bridging-Header.h
-        ├── KMInputController.swift
-        ├── KeycodeMapping.swift
-        └── main.swift
-```
-
-## Architecture Details
-
-### Direct FFI Integration
-
-Swift directly calls keymagic-core FFI functions through the bridging header:
-
-1. **FFI Functions** exposed via bridging header:
-   - `keymagic_engine_new()` - Create engine
-   - `keymagic_engine_load_keyboard()` - Load .km2 files
-   - `keymagic_engine_process_key()` - Process key events
-   - `keymagic_engine_reset()` - Reset state
-   - etc.
-
-2. **Key Mapping** handled in Swift:
-   - `KeycodeMapping.swift` - Contains the macOS virtual keycode → VirtualKey mapping
-   - Extension on `UInt16` provides clean conversion
-   - Handles Command key filtering (IME should not process Cmd combinations)
-
-### Key Processing Flow
-
-1. IMK sends key events to `KMInputController.handle(_:client:)`
-2. Swift extracts keycode, modifiers, and characters
-3. Convert macOS keycode to VirtualKey using Swift extension
-4. Direct FFI call to keymagic_engine_process_key()
-5. Engine returns action (insert, delete, etc.)
-6. Swift updates the marked text or commits text to the client
-
-### State Management
-
-- Composing text is maintained in the Rust engine
-- Swift syncs this with IMK's marked text display
-- State resets on focus changes and mode switches
+Debug builds (`BUILD_CONFIG=debug`) write a log with the typed text to `~/Library/Logs/KeyMagic3-debug.log`. Release builds log through NSLog with the text redacted. See [ViewIMKLogs.md](ViewIMKLogs.md).

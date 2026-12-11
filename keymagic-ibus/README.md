@@ -1,16 +1,16 @@
 # KeyMagic IBus Engine
 
-Linux input method engine for KeyMagic using the IBus framework.
+Linux input method engine for KeyMagic 3 using the IBus framework.
 
 ## Overview
 
 This IBus engine provides KeyMagic input method support on Linux systems. It features:
 
 - **Single Engine Architecture**: One engine handles all keyboard layouts
-- **File-Based Configuration**: Monitors `~/.config/keymagic/config.toml` for changes
+- **File-Based Configuration**: Monitors `~/.config/keymagic3/config.toml` for changes made by the Configuration Manager
 - **On-Demand Loading**: Keyboards loaded only when needed
 - **Silent Error Handling**: Failed keyboards eat keys without visual errors
-- **Preedit Support**: Following TSF implementation pattern for consistency
+- **Preedit Text**: The composing text is shown as underlined preedit and committed when a word ends
 
 ## Architecture
 
@@ -22,7 +22,7 @@ This IBus engine provides KeyMagic input method support on Linux systems. It fea
                                                          ▼
                                                 ┌─────────────────┐
                                                 │ keymagic-core   │
-                                                │  (Rust FFI)    │
+                                                │  (Rust FFI)     │
                                                 └─────────────────┘
 ```
 
@@ -31,92 +31,88 @@ This IBus engine provides KeyMagic input method support on Linux systems. It fea
 ```
 keymagic-ibus/
 ├── src/
-│   ├── main.c           # IBus component and main entry point
-│   ├── engine.h/.c      # Core engine implementation
-│   ├── config.h/.c      # TOML configuration parsing
-│   └── ffi_bridge.h/.c  # Rust keymagic-core FFI bridge
+│   ├── main.c              # IBus component and main entry point
+│   ├── engine.h/.c         # Core engine implementation
+│   ├── config.h/.c         # Configuration loading
+│   ├── toml.h/.c           # TOML parser
+│   ├── keycode_map.h/.c    # Linux keycode to VirtualKey mapping
+│   └── ffi_bridge.h/.c     # Rust keymagic-core FFI bridge
 ├── data/
-│   └── keymagic.xml     # IBus component definition
-├── Makefile             # Build configuration
-└── README.md            # This file
+│   ├── keymagic3.xml       # IBus component definition
+│   ├── keymagic3.desktop   # Desktop entry for the Configuration Manager
+│   └── icon-*.png
+├── packaging/              # Debian and RPM packaging
+├── build-scripts/          # Docker-based package builds
+├── scripts/                # Package signing
+├── Makefile
+└── test-debug.sh           # Run the engine without installing it
 ```
 
-## Building
+## Installation
+
+Install the `.deb` or `.rpm` package from the [releases page](https://github.com/thantthet/keymagic-3/releases). It contains the IBus engine and the Configuration Manager. Then add KeyMagic 3 as an input source (GNOME: Settings > Keyboard; elsewhere: `ibus-setup`).
+
+To build the packages yourself, see [docs/BUILD.md](../docs/BUILD.md) and [build-scripts/README.md](build-scripts/README.md).
+
+## Building From Source
 
 ### Dependencies
 
 - IBus development headers (`libibus-1.0-dev`)
-- GLib development headers (`libglib2.0-dev`)
-- KeyMagic core library (`keymagic-core`) - built from source
+- GLib and GIO development headers (`libglib2.0-dev`)
+- Rust toolchain (keymagic-core is built from source and linked statically)
 
 ### Build Commands
 
 ```bash
-# Check dependencies
-make check-deps
-
-# Build engine (statically linked with keymagic-core)
-make
-
-# Debug build
-make debug
-
-# Install to system
-sudo make install
-
-# Development install (with IBus registration)
-sudo make dev-install
+make check-deps                # Check dependencies
+make                           # Debug build (default)
+make BUILD_TYPE=release        # Release build
+sudo make install              # Install to /usr
+sudo make dev-install          # Install and register with IBus
+sudo make uninstall
+make help
 ```
 
-The engine is statically linked with `keymagic-core`, so no runtime dependencies on the Rust library are needed.
-
-## Installation
-
-### System Installation
-
-```bash
-# Build and install
-make && sudo make install
-
-# Register with IBus
-ibus restart
-ibus register-component /usr/share/ibus/component/keymagic.xml
-
-# Add to input methods via ibus-setup
-ibus-setup
-```
+The engine is statically linked with `keymagic-core`, so it has no runtime dependency on the Rust library.
 
 ### File Locations
 
 After installation:
 
 ```
-/usr/lib/ibus-keymagic/
-└── ibus-engine-keymagic     # Engine executable (statically linked)
+/usr/lib/ibus-keymagic3/
+└── ibus-engine-keymagic3    # Engine executable
 
 /usr/share/ibus/component/
-└── keymagic.xml             # IBus component definition
+└── keymagic3.xml            # IBus component definition
 
-~/.config/keymagic/
-├── config.toml              # User configuration
-└── keyboards/               # User keyboard files
+~/.config/keymagic3/
+└── config.toml              # Configuration, written by the Configuration Manager
+
+~/.local/share/keymagic3/
+└── keyboards/               # Installed keyboard files
+```
+
+If the engine doesn't appear after a manual install, restart IBus:
+
+```bash
+ibus restart
 ```
 
 ## Configuration
 
-The engine reads configuration from `~/.config/keymagic/config.toml`:
+The Configuration Manager writes `~/.config/keymagic3/config.toml`. The engine reads the `[keyboards]` section:
 
 ```toml
-[general]
-start_with_system = false
-check_for_updates = true
-
 [keyboards]
-active = "myanmar3"                    # Current active keyboard
-last_used = ["myanmar3", "zawgyi"]
+active = "zawcode"                       # Current active keyboard
+last_used = ["zawcode", "myanmar3"]
 
-[composition_mode]
-enabled_processes = ["firefox", "code"]
+[[keyboards.installed]]
+id = "zawcode"
+name = "ZawCode"
+filename = "ZawCode.km2"
 ```
 
 ### Configuration Monitoring
@@ -130,35 +126,25 @@ The engine monitors the config file for changes using GFileMonitor:
 
 ## Key Processing Flow
 
-### Normal Operation
-
 1. **Key Event**: IBus sends key event to engine
 2. **Keyboard Check**: Load keyboard if not loaded or changed
 3. **Engine Processing**: Call keymagic-core via FFI
 4. **Preedit Update**: Show composing text as underlined preedit
 5. **Commit Decision**: Commit text based on engine output and key type
 
-### Error Handling
-
-```c
-if (!engine->km_engine || engine->keyboard_load_failed) {
-    // Silent error mode - eat printable keys
-    return keymagic_engine_is_printable_ascii(keyval);
-}
-```
-
-### Preedit Behavior (Following TSF)
+### Preedit Behavior
 
 - **Show Preedit**: When engine has composing text
 - **Commit Triggers**:
   - Engine returns empty composing text
   - Special keys: Enter, Tab, Escape
   - Unprocessed keys (engine didn't handle)
-- **Reset Conditions**: Focus changes, navigation keys
+  - Focus out and IBus reset
+- The engine is reset after each commit
 
 ## FFI Integration
 
-The engine communicates with the Rust `keymagic-core` library through a C FFI bridge:
+The engine talks to keymagic-core through a C FFI bridge (`src/ffi_bridge.h`):
 
 ```c
 // Load keyboard
@@ -167,81 +153,27 @@ EngineHandle* handle = keymagic_ffi_load_keyboard("/path/to/keyboard.km2");
 // Process key
 KeyProcessingResult result;
 KeyMagicResult status = keymagic_ffi_process_key(handle, keyval, keycode, modifiers, &result);
-
-// Update preedit based on result.composing_text
-keymagic_engine_update_preedit(engine, result.composing_text);
 ```
 
 ## Development
 
-### Testing
-
-#### Debug Mode (Without System Installation)
-
-The engine supports debug mode for testing without full IBus registration:
+### Debug Mode (Without System Installation)
 
 ```bash
-# Test without installing
+# Build and run the engine as 'keymagic3-debug'
 ./test-debug.sh
 
 # In another terminal:
-ibus engine keymagic-debug
-
-# List available engines
-ibus list-engine | grep keymagic
+ibus engine keymagic3-debug
+ibus list-engine | grep keymagic3
 ```
 
-#### System Testing
+### Logs
 
 ```bash
-# Install for testing
-sudo make dev-install
-
-# View logs
-journalctl -f | grep keymagic
-
-# Debug with GDB
-gdb /usr/lib/ibus-keymagic/ibus-engine-keymagic
+# Run the installed engine with debug logging
+G_MESSAGES_DEBUG=all /usr/lib/ibus-keymagic3/ibus-engine-keymagic3 --ibus --verbose
 ```
-
-#### Manual Testing
-
-```bash
-# Run engine directly (debug mode)
-G_MESSAGES_DEBUG=all ./ibus-engine-keymagic --verbose
-
-# Run engine as IBus component
-./ibus-engine-keymagic --ibus --verbose
-```
-
-### Debugging
-
-The engine supports verbose logging:
-
-```bash
-# Enable debug logging
-export G_MESSAGES_DEBUG=all
-/usr/lib/ibus-keymagic/ibus-engine-keymagic --ibus --verbose
-```
-
-### Uninstall
-
-```bash
-# Remove installation
-sudo make uninstall
-
-# Restart IBus
-ibus restart
-```
-
-## Integration with GUI
-
-The IBus engine integrates with the cross-platform GUI through:
-
-- **Shared Configuration**: Both read `~/.config/keymagic/config.toml`
-- **File Monitoring**: Engine detects GUI-initiated keyboard switches
-- **No D-Bus**: Simple file-based communication
-- **Bundled Installation**: Engine installed with GUI package
 
 ## Platform Compliance
 
