@@ -406,9 +406,7 @@ This means:
 
 ## Include Directive
 
-**Note:** This feature is planned but **not yet implemented** in the compiler.
-
-Scripts can include other KMS files:
+Scripts can include other KMS files. Paths are resolved relative to the including file:
 
 ```kms
 include ( "common_rules.kms" )

@@ -33,7 +33,7 @@ cargo fmt --all -- --check
 cargo clippy --all -- -D warnings
 
 # KMS compiler CLI
-cargo run -p kms2km2 -- input.kms output.km2
+cargo run -p kms2km2 --bin kms2km2 -- input.kms output.km2
 
 # KM2 file inspector
 cargo run -p kms2km2 --bin km2_dump -- file.km2

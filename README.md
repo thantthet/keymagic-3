@@ -1,8 +1,27 @@
 # KeyMagic 3
 
-**KeyMagic: Rust-powered, vibe-coded, future-ready**
+**KeyMagic: Rust-powered, future-ready**
 
-A modern rewrite of the KeyMagic input method editor in Rust, focusing on performance, memory safety, and cross-platform compatibility. This project represents the afterlife of the original KeyMagic IME, rebuilt from the ground up using AI-assisted development techniques.
+A modern rewrite of the KeyMagic input method editor in Rust, focusing on performance, memory safety, and cross-platform compatibility. This project is the successor to the original KeyMagic IME, rebuilt from the ground up.
+
+## Installation
+
+Download the latest release from the [releases page](https://github.com/thantthet/keymagic-3/releases):
+
+| Platform | File |
+|----------|------|
+| Windows (x64 and ARM64) | `KeyMagic3-Setup-x.x.x.exe` |
+| macOS | `KeyMagic3-x.x.x.dmg` |
+| Debian / Ubuntu | `keymagic3_x.x.x_amd64.deb`, `keymagic3_x.x.x_arm64.deb` |
+| Fedora / RHEL | `keymagic3-x.x.x-1.x86_64.rpm`, `keymagic3-x.x.x-1.aarch64.rpm` |
+
+See [docs/VERIFYING_RELEASES.md](docs/VERIFYING_RELEASES.md) to verify a download.
+
+On Windows, after installation:
+1. KeyMagic will appear in the system tray
+2. Use the Configuration Manager to add keyboard layouts (.km2 files)
+3. Configure hotkeys for switching between keyboards
+4. The TSF IME will be automatically registered with Windows
 
 ## Project Structure
 
@@ -13,9 +32,13 @@ keymagic-v3/
 ├── Cargo.toml                 # Workspace configuration
 ├── keymagic-core/            # Core engine library
 │   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs
-│       └── types/            # KM2 format types and definitions
+│   ├── src/
+│   │   ├── lib.rs
+│   │   ├── ffi.rs           # C FFI used by all platform integrations
+│   │   ├── engine/          # Key processing, rule matching, state
+│   │   ├── km2/             # KM2 file loader
+│   │   └── types/           # KM2 format types and definitions
+│   └── tests/
 ├── kms2km2/                  # KMS to KM2 converter
 │   ├── Cargo.toml
 │   ├── src/
@@ -33,14 +56,15 @@ keymagic-v3/
 │       └── src/            # Frontend UI
 ├── keymagic-ibus/           # Linux IBus integration
 ├── keymagic-macos/          # macOS IMK integration
-└── keymagic-windows/        # Windows implementation
-    ├── tsf/                 # Text Services Framework IME
-    └── installer/          # Windows installer scripts
+├── keymagic-windows/        # Windows implementation
+│   ├── tsf/                 # Text Services Framework IME
+│   ├── tray-manager/        # System tray app
+│   └── installer/           # Inno Setup installer scripts
+├── keyboards/bundled/       # Keyboard layouts shipped with installers
+└── docs/                    # Format and engine documentation
 ```
 
 ## Architecture
-
-Following the Software Design Document (SDD.md), the project is structured as:
 
 1. **keymagic-core**: Platform-agnostic core engine
    - KM2 format definitions
@@ -48,7 +72,7 @@ Following the Software Design Document (SDD.md), the project is structured as:
    - State management
    - FFI API for platform integrations
 
-2. **kms2km2**: Converter utility (Phase 1 complete)
+2. **kms2km2**: Converter utility
    - Lexer for KMS script format
    - Parser generating AST
    - Compiler to KM2 binary format
@@ -59,14 +83,23 @@ Following the Software Design Document (SDD.md), the project is structured as:
    - Common configuration management
    - Keyboard layout management
    - Hotkey configuration
-   - System tray integration
 
 4. **Platform Integrations**:
    - keymagic-ibus: Linux desktop support via IBus
    - keymagic-macos: macOS support via Input Method Kit
    - keymagic-windows: Windows support with:
      - TSF (Text Services Framework) IME implementation
+     - Tray manager for the system tray icon and keyboard switching
      - Inno Setup installer
+
+## Documentation
+
+- [KMS script format](docs/KMS_FORMAT.md)
+- [KM2 binary format](docs/KM2_FORMAT.md)
+- [Engine processing logic](docs/ENGINE_LOGIC.md)
+- [Building Linux packages](docs/BUILD.md)
+- [macOS build and architecture](keymagic-macos/README.md)
+- [Windows build and architecture](keymagic-windows/README.md)
 
 ## Building
 
@@ -77,39 +110,17 @@ cargo build --workspace
 # Build specific crate
 cargo build -p kms2km2
 
-# Build Windows components
-cd keymagic-windows
-# Use the unified build script
-make.bat build         # Build for ARM64 Release (default)
-make.bat build x64     # Build for x64 Release
-make.bat build x64 Debug  # Build for x64 Debug
-
-# Or build components individually:
-# Build TSF only
-cd tsf && mkdir build-arm64 && cd build-arm64
-cmake -G "Visual Studio 17 2022" -A ARM64 ..
-cmake --build . --config Release
-
-# Build GUI only
-cd gui-tauri
-cargo tauri build
-
 # Run tests
 cargo test --workspace
-```
 
-## Usage
+# Build the GUI
+cargo build -p keymagic-gui --release
 
-### Convert KMS to KM2
+# macOS (universal binary)
+cd keymagic-macos && make BUILD_CONFIG=release all
 
-```bash
-cargo run -p kms2km2 -- input.kms output.km2
-```
-
-### Dump KM2 file contents
-
-```bash
-cargo run -p kms2km2 --bin km2_dump -- file.km2
+# Linux (IBus engine)
+cd keymagic-ibus && make BUILD_TYPE=release
 ```
 
 ### Windows Development
@@ -118,9 +129,10 @@ To build from source on Windows:
 
 ```bash
 cd keymagic-windows
-# Build everything (TSF + GUI)
-make.bat build         # ARM64 Release
-make.bat build x64     # x64 Release
+# Build TSF + GUI
+make.bat build            # ARM64 Release (default)
+make.bat build x64        # x64 Release
+make.bat build x64 Debug  # x64 Debug
 
 # Register TSF (requires admin)
 make.bat register
@@ -133,19 +145,24 @@ make.bat clean
 
 # Unregister TSF (requires admin)
 make.bat unregister
+
+# Build the installer (TSF, tray manager and GUI for x64 and ARM64)
+cd installer && build-installer.bat
 ```
 
-### Windows Installation
+## Usage
 
-For Windows users, download the installer from the [releases page](https://github.com/thantthet/keymagic-3/releases):
-- `KeyMagic3-Setup-x.x.x-x64.exe` for 64-bit Windows
-- `KeyMagic3-Setup-x.x.x-arm64.exe` for ARM64 Windows
+### Convert KMS to KM2
 
-After installation:
-1. KeyMagic will appear in the system tray
-2. Use the Configuration Manager to add keyboard layouts (.km2 files)
-3. Configure hotkeys for switching between keyboards
-4. The TSF IME will be automatically registered with Windows
+```bash
+cargo run -p kms2km2 --bin kms2km2 -- input.kms output.km2
+```
+
+### Dump KM2 file contents
+
+```bash
+cargo run -p kms2km2 --bin km2_dump -- file.km2
+```
 
 ## Features
 
@@ -168,7 +185,6 @@ After installation:
   - Modern Tauri-based interface shared across all platforms
   - Keyboard management (add/remove/activate)
   - Hotkey configuration with platform-specific key displays
-  - System tray integration
   - Auto-update mechanism
   - Dark mode support
   - Platform-specific adaptations (e.g., macOS menu bar, Windows tray)
@@ -179,11 +195,12 @@ After installation:
 - **Text Services Framework (TSF) IME**:
   - Full TSF integration with Windows
   - Composition string management
-  - Keyboard switching via registry
-  - Multi-threaded, thread-safe design
   - Preserved key support for hotkeys
+- **Tray Manager**:
+  - System tray icon showing the active keyboard
+  - Saves the selected keyboard and tells the IME when it changes
 - **Windows Installer**:
-  - Inno Setup based installer
+  - One Inno Setup installer for x64 and ARM64
   - Auto-start with Windows
   - Registry integration
   - Clean uninstallation
@@ -194,12 +211,14 @@ After installation:
   - Keyboard switching notifications
   - Hotkey support with system event monitoring
   - Automatic composition commit on keyboard switch
+  - Direct mode for web editors, which needs Accessibility permission
 
 #### Linux
 - **IBus Engine**:
   - Full IBus integration
   - Keyboard input processing
   - System-wide input method support
+  - `.deb` and `.rpm` packages for amd64 and arm64
 
 ## License
 
