@@ -3,76 +3,76 @@
   "platforms": {
     "windows": {
       "x86_64": {
-        "version": "1.3.0",
-        "releaseDate": "2026-12-06T15:08:36Z",
+        "version": "1.4.0",
+        "releaseDate": "2026-12-15T10:45:24Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-Setup-1.3.0.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/KeyMagic3-Setup-1.4.0.exe",
         "signature": "",
-        "size": 7607640,
-        "sha256": "b10e26ec28eee51ce7b5558ea8b9148ed805a4579b2247d081bcb286aafc2e9b"
+        "size": 7693192,
+        "sha256": "c28acb3b944c250636e01ba7dc5b1c75eaf96ae3a46547ebd094512419dd180d"
       },
       "aarch64": {
-        "version": "1.3.0",
-        "releaseDate": "2026-12-06T15:08:36Z",
+        "version": "1.4.0",
+        "releaseDate": "2026-12-15T10:45:24Z",
         "minimumSystemVersion": "10.0.17763",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-Setup-1.3.0.exe",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/KeyMagic3-Setup-1.4.0.exe",
         "signature": "",
-        "size": 7607640,
-        "sha256": "b10e26ec28eee51ce7b5558ea8b9148ed805a4579b2247d081bcb286aafc2e9b"
+        "size": 7693192,
+        "sha256": "c28acb3b944c250636e01ba7dc5b1c75eaf96ae3a46547ebd094512419dd180d"
       }
     },
     "macos": {
       "x86_64": {
-        "version": "1.3.0",
-        "releaseDate": "2026-12-06T15:08:36Z",
+        "version": "1.4.0",
+        "releaseDate": "2026-12-15T10:45:24Z",
         "minimumSystemVersion": "10.15",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-1.3.0.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/KeyMagic3-1.4.0.dmg",
         "signature": "",
-        "size": 10068301,
-        "sha256": "07686f79c94e7758bb830e99cf549cf7d9ea40c0323e86130f05d79737a813e9"
+        "size": 10256140,
+        "sha256": "e56d966787239cbf0ff7d25dd19a2c0624313f86717d617ebee9bc1a5444fd3d"
       },
       "aarch64": {
-        "version": "1.3.0",
-        "releaseDate": "2026-12-06T15:08:36Z",
+        "version": "1.4.0",
+        "releaseDate": "2026-12-15T10:45:24Z",
         "minimumSystemVersion": "11.0",
-        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/KeyMagic3-1.3.0.dmg",
+        "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/KeyMagic3-1.4.0.dmg",
         "signature": "",
-        "size": 10068301,
-        "sha256": "07686f79c94e7758bb830e99cf549cf7d9ea40c0323e86130f05d79737a813e9"
+        "size": 10256140,
+        "sha256": "e56d966787239cbf0ff7d25dd19a2c0624313f86717d617ebee9bc1a5444fd3d"
       }
     },
     "linux": {
       "aarch64": {
-        "version": "1.3.0",
-        "releaseDate": "2026-12-06T15:08:36Z",
+        "version": "1.4.0",
+        "releaseDate": "2026-12-15T10:45:24Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3-1.3.0-1.aarch64.rpm",
-            "size": 5711972,
-            "sha256": "37f5a92189ad786d0080fb3f02c2447ded3ff9dfae9ca1a117385edd214b2417"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/keymagic3-1.4.0-1.aarch64.rpm",
+            "size": 5874717,
+            "sha256": "a77ce264dedbab67f93e06c1152248ce803588aa8edb45badef7e79d4388047b"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3_1.3.0_arm64.deb",
-            "size": 4930740,
-            "sha256": "3e56016963dde10317d6f84dfef5c5c99422a83af149593ea9d4f7438ada3901"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/keymagic3_1.4.0_arm64.deb",
+            "size": 5018690,
+            "sha256": "8c94a90187c807cdca3710b6e0ee1aa01617696ea3161c0aa136b7f7dda848ae"
           }
         }
       },
       "x86_64": {
-        "version": "1.3.0",
-        "releaseDate": "2026-12-06T15:08:36Z",
+        "version": "1.4.0",
+        "releaseDate": "2026-12-15T10:45:24Z",
         "minimumSystemVersion": "",
         "packages": {
           "rpm": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3-1.3.0-1.x86_64.rpm",
-            "size": 4785947,
-            "sha256": "fef5772e2c88ddbbdd861047ed4d01defbee7cb214c0c4985eebf960c341161d"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/keymagic3-1.4.0-1.x86_64.rpm",
+            "size": 4908293,
+            "sha256": "a806259fb2aed01bb96131b11b656acf5d0624aaa046c43eff5c535bbc561364"
           },
           "deb": {
-            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.3.0/keymagic3_1.3.0_amd64.deb",
-            "size": 4508962,
-            "sha256": "8a489b25000baf1c46957cd220aa53bfa93f619e3810ec1a0c8d2db37fd07a8a"
+            "url": "https://github.com/thantthet/keymagic-3/releases/download/v1.4.0/keymagic3_1.4.0_amd64.deb",
+            "size": 4607392,
+            "sha256": "c174c5a20947344c4cfabcbaf6e0520a8f4b2571bc8f6d6f8807cfeaf27c0dbf"
           }
         }
       }
@@ -99,6 +99,9 @@
     },
     "1.3.0": {
       "en": "## Typing on macOS now works like on Windows\n\nVersion 1.3 changes how KeyMagic types on macOS. In direct mode it now sends key presses, the same way it does on Windows, instead of asking each app to change its text. Apps that handled those changes their own way, such as Google Keep, Docs and Sheets, now get the same typing as every other app.\n\n**macOS**\n- **Let KeyMagic type**: macOS has to allow KeyMagic to send key presses. When you install or update the input method, KeyMagic explains this; click **Allow…**, then turn on KeyMagic3-Server in System Settings → Privacy & Security → Device Control and Data Access (Accessibility on older macOS). Until you do, KeyMagic underlines the text as you type, in every app. The Keyboards page and Settings → Input Method show whether it's allowed.\n- The **Type with key presses where needed** setting is gone: KeyMagic now types with key presses in every app.\n- **Google Keep, Docs and Sheets**: typing fast no longer leaves Latin letters or mixed-up text, and a Sheets cell opens on the first key.\n- **Discord and editors built like it**: their message box deletes a whole character cluster with each Backspace. KeyMagic notices, puts back what was deleted, and changes the text in that field directly from then on.\n- **Spreadsheet grids such as jspreadsheet**: the first key typed on a selected cell is corrected instead of staying a Latin letter, in Chrome-based browsers and Safari.\n- **Apps such as WPS Office and PhotoCraft**, which typed the key's own letter alongside KeyMagic's text, now switch to composition mode by themselves.\n\n**Windows**\n- **Discord and editors built like it**: typing no longer loses letters when a keyboard changes characters you've already typed, such as ZawCode's ေ before its consonant. KeyMagic notices that the message box deletes a whole character cluster with each Backspace, puts back what was lost, and deletes the same way from then on.\n- **Spreadsheet grids such as jspreadsheet**: the first key typed on a selected cell is corrected instead of staying a Latin letter.\n- **Editors such as Quill and Draft.js**: the first word typed into an empty editor no longer comes out wrong (for example ‌ေတာ် instead of တော်).\n\n**All systems**\n- The KeyMagic app fits narrow windows: the sidebar collapses to icons, and the keyboard details no longer squeeze or overlap.\n\n**Known limitation**\n- On Windows, keep Discord in direct mode: in composition mode its message box can stop taking input.\n\n## Download\n\nGet KeyMagic 1.3 for Windows, macOS or Linux from [keymagic.net/downloads](https://keymagic.net/downloads).\n"
+    },
+    "1.4.0": {
+      "en": "## Keyboard updates, and fixes for fast typing and the tray icon\n\nVersion 1.4 tells you when keyboards from the online collection have a newer version, and fixes typing and tray icon problems on Windows.\n\n**All systems**\n- **Keyboard updates**: KeyMagic checks the online collection when it opens. When a keyboard you installed from it has a newer version, the Keyboards page shows a notice with **Update** and **Update All**, and Browse shows an **Update** button. Keyboards you changed yourself aren't updated.\n- **Anonymous usage counts**: KeyMagic now sends anonymous usage counts, so we can see which systems and keyboards people use. A notice on the Keyboards page explains it the first time, with **Keep On** and **Turn Off**, and nothing is sent before you see it. You can change it any time in Settings → General → **Share anonymous usage data**.\n  - Sent: once a day, the KeyMagic version, the system and its version, the processor type, which keyboards from the online collection you have and use, and how many other keyboards you have; and whether installing or updating a keyboard from the collection worked. Each comes with a random ID that isn't linked to you, and a new one is made if you turn it off and on again.\n  - Never sent: anything you type, the names or files of your own keyboards, or file paths. IP addresses aren't stored, and no location is looked up.\n  - Only the KeyMagic app sends it, never the input method.\n- KeyMagic downloads the keyboard list and update information only when they've changed.\n\n**Windows**\n- **Fast typing**: pressing two keys almost at once no longer lets the second key's English letter through (for example ဟk instead of ဟု). Thanks to @SawLay043.\n- **Tray icon**: it comes back after Windows Explorer restarts, and it stays visible in the taskbar instead of moving to the hidden icons when KeyMagic was started from a short path.\n\n**macOS**\n- **Secure Keyboard Entry**: while another app has Secure Keyboard Entry on (some terminals and password managers), macOS greys out KeyMagic. The Keyboards page now names that app and links to the fix.\n\n**Keyboard compiler (kms2km2)**\n- `@EAT_KEYS` and `@POSITIONAL_LAYOUT` work again. Older `.kms` files use these names, and recompiling them turned the options off.\n\n## Download\n\nGet KeyMagic 1.4 for Windows, macOS or Linux from [keymagic.net/downloads](https://keymagic.net/downloads).\n"
     }
   }
 }
